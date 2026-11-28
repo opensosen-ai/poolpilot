@@ -1,6 +1,6 @@
 {
   "site": "http://127.0.0.1:8080",
-  "admin_key": "admin-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "admin_key": "",
   "admin_email": "",
   "admin_password": "",
   "group_name": "gpt-free",

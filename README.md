@@ -26,7 +26,6 @@ PoolPilot 只提供 Web 控制台：在浏览器里填写 sub2api 地址和管�
 git clone https://github.com/opensosen-ai/poolpilot.git
 cd poolpilot
 
-cp config.example.json config.json
 mkdir -p data
 
 docker compose up -d --build

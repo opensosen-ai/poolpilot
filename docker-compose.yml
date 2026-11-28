@@ -6,7 +6,7 @@ services:
     environment:
       POOLPILOT_WEB_HOST: "0.0.0.0"
     volumes:
-      - ./config.json:/app/config.json:ro
+      - ./config.example.json:/app/config.json:ro
       - ./data:/app/data
     expose:
       - "8901"
