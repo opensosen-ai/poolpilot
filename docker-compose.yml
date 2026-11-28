@@ -3,6 +3,8 @@ services:
     build: .
     container_name: poolpilot-app
     restart: unless-stopped
+    environment:
+      POOLPILOT_WEB_HOST: "0.0.0.0"
     volumes:
       - ./config.json:/app/config.json:ro
       - ./data:/app/data

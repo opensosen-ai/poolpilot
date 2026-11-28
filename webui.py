@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import uuid
@@ -591,7 +592,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(args, cfg: dict) -> int:
     port = int(args.port or cfg.get("web_port", 8899))
-    host = str(cfg.get("web_host", "127.0.0.1"))
+    host = os.environ.get("POOLPILOT_WEB_HOST") or str(cfg.get("web_host", "127.0.0.1"))
     server = ThreadingHTTPServer((host, port), Handler)
     server.base_args = args  # type: ignore[attr-defined]
     server.cfg = cfg  # type: ignore[attr-defined]
