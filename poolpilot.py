@@ -680,16 +680,28 @@ class Sub2APIAdmin:
             for item in items:
                 keys: list[str] = []
                 name = str(item.get("name") or "").strip().lower()
+                name_is_email = bool(name and EMAIL_RE.fullmatch(name))
                 if name:
                     keys.append(name)
                 credentials = item.get("credentials") or {}
                 extra = item.get("extra") or {}
                 for email in (credentials.get("email"), extra.get("email")):
-                    if isinstance(email, str) and email.strip():
-                        keys.append(email.strip().lower())
+                    if not isinstance(email, str) or not email.strip():
+                        continue
+                    email = email.strip().lower()
+                    # If the display name is an email and differs from the
+                    # credential email, this record is inconsistent (usually
+                    # from an older update bug). Trust the display name and do
+                    # not let the credential email hijack another account.
+                    if name_is_email and email != name:
+                        continue
+                    keys.append(email)
                 account_id = credentials.get("chatgpt_account_id")
-                if isinstance(account_id, str) and account_id.strip():
-                    keys.append(account_id.strip().lower())
+                user_id = credentials.get("chatgpt_user_id")
+                if isinstance(account_id, str) and account_id.strip() and isinstance(user_id, str) and user_id.strip():
+                    # Workspace ID alone is not unique: multiple users can
+                    # belong to the same Team workspace. Include the user ID.
+                    keys.append(f"{account_id.strip().lower()}|{user_id.strip().lower()}")
                 for key in keys:
                     found.setdefault(key, item)
             total = int(data.get("total") or 0)
@@ -1003,10 +1015,16 @@ def run_batch(args: argparse.Namespace, cfg: dict[str, Any], accounts: list[Acco
         # 先处理已存在账号：--update-existing 时用新 token 覆盖原账号凭据
         for result in successful:
             credentials = (result.payload or {}).get("credentials") or {}
-            account_key = str(credentials.get("chatgpt_account_id") or "").strip().lower()
-            existing_item = existing.get(account_key) if account_key else None
-            if not existing_item:
-                existing_item = existing.get(result.email.lower())
+            account_id = str(credentials.get("chatgpt_account_id") or "").strip().lower()
+            user_id = str(credentials.get("chatgpt_user_id") or "").strip().lower()
+            existing_item = existing.get(result.email.lower())
+            if not existing_item and account_id and user_id:
+                candidate = existing.get(f"{account_id}|{user_id}")
+                candidate_name = str((candidate or {}).get("name") or "").strip().lower()
+                # Never let a composite workspace/user key overwrite an
+                # account whose display name is a different email address.
+                if candidate and not (EMAIL_RE.fullmatch(candidate_name) and candidate_name != result.email.lower()):
+                    existing_item = candidate
             if existing_item and args.skip_existing and not update_existing:
                 result.status = "skipped"
                 log(f"    ⏭  {result.email}{(' [' + workspace_name(result.workspace) + ']') if result.workspace else ''} 已存在，跳过")
