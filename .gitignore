@@ -1,0 +1,9 @@
+config.json
+accounts.txt
+accounts-vault.json
+proxies.txt
+poolpilot-report-*.json
+sub2api-import-*.json
+venv/
+__pycache__/
+*.pyc

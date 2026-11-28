@@ -1,0 +1,8 @@
+# 每行一个账号：邮箱----密码----2FA密钥
+# 2FA 填长期密钥（base32，如 JBSWY3DPEHPK3PXP），不是 6 位动态码。
+# 可选第 4 列：该账号使用的代理，例如 http://user:pass@1.2.3.4:8080
+# 也支持用 | 分隔：email|password|2FA
+#
+# 示例（请替换为真实账号）：
+# user1@example.com----password123----JBSWY3DPEHPK3PXP
+# user2@example.com|password456|JBSWY3DPEHPK3PXP|http://user:pass@127.0.0.1:7890

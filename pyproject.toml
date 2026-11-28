@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "poolpilot"
+version = "1.0.0"
+description = "PoolPilot — ChatGPT account pool onboarding and 401 auto-relogin for sub2api"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = [
+  "curl-cffi==0.15.0",
+  "requests>=2.31,<3",
+]
+
+[project.scripts]
+poolpilot = "poolpilot:main"
+
+[tool.setuptools]
+py-modules = ["poolpilot", "webui", "vault"]
+packages = ["protocol"]

@@ -1,0 +1,20 @@
+{
+  "site": "http://127.0.0.1:8080",
+  "admin_key": "admin-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "admin_email": "",
+  "admin_password": "",
+  "group_name": "gpt-free",
+  "proxy": "",
+  "concurrency": 1,
+  "delay": 1.0,
+  "retries": 0,
+  "priority": 1,
+  "rate_multiplier": null,
+  "account_concurrency": 10,
+  "update_existing": false,
+  "all_workspaces": false,
+  "skip_personal": false,
+  "vault_path": "",
+  "import_batch_size": 10,
+  "json_out": ""
+}
