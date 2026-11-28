@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Persistent web settings for PoolPilot.
+
+The web console is the primary configuration surface. Settings are stored next
+to the local vault so they survive page reloads and container restarts.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+from typing import Any
+
+_LOCK = threading.RLock()
+
+
+def settings_path(cfg: dict[str, Any]) -> Path:
+    explicit = cfg.get("web_settings_path") or os.environ.get("POOLPILOT_SETTINGS_PATH")
+    if explicit:
+        return Path(explicit)
+    vault = cfg.get("vault_path")
+    if vault:
+        return Path(vault).parent / "web-settings.json"
+    return Path(__file__).resolve().parent / "web-settings.json"
+
+
+def load(cfg: dict[str, Any]) -> dict[str, Any]:
+    file = settings_path(cfg)
+    with _LOCK:
+        if not file.exists():
+            return {}
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+
+def save(cfg: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
+    file = settings_path(cfg)
+    with _LOCK:
+        current = load(cfg)
+        for key, value in updates.items():
+            if value is None:
+                continue
+            if key in ("admin_key", "admin_password") and str(value).strip() == "":
+                continue
+            current[key] = value
+        file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = file.with_suffix(file.suffix + ".tmp")
+        tmp.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            tmp.chmod(0o600)
+        except Exception:
+            pass
+        os.replace(tmp, file)
+        try:
+            file.chmod(0o600)
+        except Exception:
+            pass
+        cfg.update(current)
+        return current
+
+
+def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "site": cfg.get("site", ""),
+        "admin_email": cfg.get("admin_email", ""),
+        "admin_key_set": bool(str(cfg.get("admin_key") or "").strip()),
+        "admin_password_set": bool(str(cfg.get("admin_password") or "").strip()),
+        "group_id": cfg.get("group_id", ""),
+        "group_name": cfg.get("group_name", ""),
+        "proxy": cfg.get("proxy", ""),
+        "concurrency": cfg.get("concurrency", 1),
+    }

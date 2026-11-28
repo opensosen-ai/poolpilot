@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 
 import poolpilot as core
 import vault as account_vault
+import web_settings as settings_store
 
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
@@ -72,14 +73,18 @@ INDEX_HTML = r"""<!doctype html>
   <div class="grid">
     <div class="card">
       <label>账号列表（每行：邮箱----密码----2FA密钥[----代理]）</label>
-      <textarea id="accounts" placeholder="user1@example.com----password----JBSWY3DPEHPK3PXP&#10;user2@example.com|password|JBSWY3DPEHPK3PXP|http://user:pass@host:port"></textarea>
-      <div class="hint">2FA 请填长期 base32 密钥（或 otpauth:// 链接），不是 6 位动态码。密码含连续 4 个短横线时请用 | 分隔。</div>
+      <textarea id="accounts" spellcheck="false" autocomplete="off"></textarea>
+      <div class="hint">每行一个账号，格式：邮箱----密码----2FA长期密钥。2FA 不是 6 位动态码；密码含连续 4 个短横线时请用 | 分隔。内容会自动保存在本机浏览器。</div>
     </div>
     <div class="card">
       <label>sub2api 地址</label>
       <input id="site" placeholder="http://127.0.0.1:8080">
-      <label>管理员 API Key（x-api-key）</label>
-      <input id="admin_key" type="password" placeholder="admin-...">
+      <label>管理员 API Key（x-api-key，可留空）</label>
+      <input id="admin_key" type="password" autocomplete="new-password" placeholder="admin-...">
+      <div class="row">
+        <div><label>管理员邮箱（无 API Key 时使用）</label><input id="admin_email" autocomplete="off" placeholder="admin@example.com"></div>
+        <div><label>管理员密码</label><input id="admin_password" type="password" autocomplete="new-password" placeholder="留空沿用已保存密码"></div>
+      </div>
       <div class="row">
         <div>
           <label>导入分组</label>
@@ -101,8 +106,9 @@ INDEX_HTML = r"""<!doctype html>
       <label style="display:flex;align-items:center;gap:8px;margin-top:8px">
         <input id="skip_personal" type="checkbox" style="width:auto"> 只导入空间账号（跳过个人空间）
       </label>
+      <button id="save_settings" type="button" style="background:linear-gradient(135deg,#2d7d5f,#36b37e);margin-top:10px">保存配置到本地</button>
       <button id="start">开始导入</button>
-      <div class="hint">本页面只监听 127.0.0.1。管理员 Key 只保存在进程内存中，不写日志。</div>
+      <div class="hint">站点、密钥、分组等配置会保存到服务器本地 `data/web-settings.json`；下次打开自动恢复。管理员密码不会回显到页面。</div>
     </div>
   </div>
   <div class="card" style="margin-top:18px">
@@ -128,15 +134,44 @@ INDEX_HTML = r"""<!doctype html>
 </div>
 <script>
 let jobId = null;
+let savedSettings = {};
 const $ = (id) => document.getElementById(id);
-$('start').addEventListener('click', async () => {
-  const payload = {
-    accounts_text: $('accounts').value,
+function formConfig() {
+  return {
     site: $('site').value.trim(),
     admin_key: $('admin_key').value.trim(),
+    admin_email: $('admin_email').value.trim(),
+    admin_password: $('admin_password').value,
     group_id: $('group_id').value,
+    group_name: $('group_id').selectedOptions[0] ? $('group_id').selectedOptions[0].textContent.replace(/\s*\[.*\]$/, '') : '',
     proxy: $('proxy').value.trim(),
     concurrency: Number($('concurrency').value || 1),
+  };
+}
+async function saveSettings() {
+  const resp = await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(formConfig())});
+  const data = await resp.json();
+  if (!resp.ok) throw new Error(data.error || '保存配置失败');
+  savedSettings = data.settings || {};
+  return data.settings;
+}
+async function loadSettings() {
+  try {
+    const resp = await fetch('/api/settings');
+    const data = await resp.json();
+    savedSettings = data.settings || {};
+    $('site').value = savedSettings.site || '';
+    $('admin_email').value = savedSettings.admin_email || '';
+    $('admin_key').placeholder = savedSettings.admin_key_set ? '已保存，留空沿用' : 'admin-...';
+    $('admin_password').placeholder = savedSettings.admin_password_set ? '已保存，留空沿用' : '管理员密码';
+    $('proxy').value = savedSettings.proxy || '';
+    $('concurrency').value = savedSettings.concurrency || 1;
+  } catch (err) {}
+}
+$('start').addEventListener('click', async () => {
+  const payload = {
+    ...formConfig(),
+    accounts_text: $('accounts').value,
     update_existing: $('update_existing').checked,
     all_workspaces: $('all_workspaces').checked,
     skip_personal: $('skip_personal').checked,
@@ -180,17 +215,25 @@ async function loadVault() {
 }
 async function loadGroups() {
   try {
-    const resp = await fetch('/api/groups');
+    const resp = await fetch('/api/groups', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(formConfig())
+    });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || '获取分组失败');
     const select = $('group_id');
+    const wanted = String(savedSettings.group_id || data.selected_id || '');
     select.innerHTML = (data.items || []).map((item) => `<option value="${item.id}">${escapeHtml(item.name)}${item.platform ? ' [' + escapeHtml(item.platform) + ']' : ''}</option>`).join('');
-    if (data.selected_id) select.value = String(data.selected_id);
+    if (wanted) select.value = wanted;
+    if (data.selected_id && (!select.value || select.value === '')) select.value = String(data.selected_id);
   } catch (err) { $('status').textContent = err.message; }
 }
 async function loadAccounts() {
   try {
-    const resp = await fetch('/api/accounts');
+    const resp = await fetch('/api/accounts', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(formConfig())
+    });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || '获取账号列表失败');
     const rows = (data.items || []).map((item) => `<tr><td>${item.id}</td><td>${escapeHtml(item.email)}</td><td>${escapeHtml(item.name)}</td><td>${escapeHtml(item.status)}</td><td class="${item.is_401 ? 'bad' : 'ok'}">${item.is_401 ? '401' : ''}</td><td>${escapeHtml(item.error_message || '')}</td></tr>`).join('');
@@ -216,14 +259,20 @@ async function updateScanSchedule() {
 }
 $('load_groups').addEventListener('click', loadGroups);
 $('refresh_accounts').addEventListener('click', loadAccounts);
+$('save_settings').addEventListener('click', async () => {
+  try { await saveSettings(); $('status').textContent = '配置已保存到本地'; }
+  catch (err) { $('status').textContent = '保存失败: ' + err.message; }
+});
+$('accounts').addEventListener('input', () => localStorage.setItem('poolpilot.accounts', $('accounts').value));
 $('auto_scan').addEventListener('change', updateScanSchedule);
 $('scan_interval').addEventListener('change', updateScanSchedule);
 $('scan401').addEventListener('click', async () => {
   $('scan_status').textContent = '401 扫描中…';
   try {
+    await saveSettings();
     const resp = await fetch('/api/scan401', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({all_workspaces: $('all_workspaces').checked, skip_personal: $('skip_personal').checked, concurrency: 1})
+      body: JSON.stringify({...formConfig(), all_workspaces: $('all_workspaces').checked, skip_personal: $('skip_personal').checked, concurrency: 1})
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || '扫描失败');
@@ -241,8 +290,8 @@ $('relogin').addEventListener('click', async () => {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
+        ...formConfig(),
         emails,
-        group_id: $('group_id').value,
         update_existing: $('update_existing').checked,
         all_workspaces: $('all_workspaces').checked,
         skip_personal: $('skip_personal').checked,
@@ -257,10 +306,15 @@ $('relogin').addEventListener('click', async () => {
     $('status').textContent = '错误: ' + err.message;
   } finally { $('relogin').disabled = false; }
 });
-loadVault();
-loadGroups();
-loadAccounts();
-loadScanState();
+async function initConsole() {
+  $('accounts').value = localStorage.getItem('poolpilot.accounts') || '';
+  await loadSettings();
+  await loadGroups();
+  await loadAccounts();
+  loadVault();
+  loadScanState();
+}
+initConsole();
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
@@ -272,11 +326,11 @@ function escapeHtml(value) {
 
 def _build_args(payload: dict, base_args, cfg: dict) -> SimpleNamespace:
     return SimpleNamespace(
-        site=payload.get("site") or base_args.site or cfg.get("site", ""),
-        admin_key=payload.get("admin_key") or base_args.admin_key or cfg.get("admin_key", ""),
-        admin_email=cfg.get("admin_email", ""),
-        admin_password=cfg.get("admin_password", ""),
-        group_id=str(payload.get("group_id") or ""),
+        site=payload.get("site") or cfg.get("site", "") or base_args.site,
+        admin_key=payload.get("admin_key") or cfg.get("admin_key", "") or base_args.admin_key,
+        admin_email=payload.get("admin_email") or cfg.get("admin_email", ""),
+        admin_password=payload.get("admin_password") or cfg.get("admin_password", ""),
+        group_id=str(payload.get("group_id") or cfg.get("group_id") or ""),
         group_name=payload.get("group_name") or cfg.get("group_name", ""),
         proxy=payload.get("proxy") if payload.get("proxy") is not None else cfg.get("proxy", ""),
         proxy_file="",
@@ -312,11 +366,28 @@ def _admin_from_cfg(cfg: dict) -> core.Sub2APIAdmin:
     )
 
 
+def _admin_from_values(payload: dict, cfg: dict) -> core.Sub2APIAdmin:
+    return core.Sub2APIAdmin(
+        payload.get("site") or cfg.get("site", ""),
+        payload.get("admin_key") or cfg.get("admin_key", ""),
+        payload.get("admin_email") or cfg.get("admin_email", ""),
+        payload.get("admin_password") or cfg.get("admin_password", ""),
+    )
+
+
+def _persist_settings(cfg: dict, payload: dict) -> None:
+    keys = ("site", "admin_key", "admin_email", "admin_password", "group_id", "group_name", "proxy", "concurrency")
+    updates = {key: payload[key] for key in keys if key in payload}
+    if updates:
+        settings_store.save(cfg, updates)
+
+
 def _vault_path(cfg: dict) -> str:
     return cfg.get("vault_path") or core.default_vault_path()
 
 
 def _create_job(accounts: list[core.AccountLine], payload: dict, base_args, cfg: dict) -> str:
+    _persist_settings(cfg, payload)
     job_id = uuid.uuid4().hex
     args = _build_args(payload, base_args, cfg)
     job = {
@@ -335,8 +406,8 @@ def _create_job(accounts: list[core.AccountLine], payload: dict, base_args, cfg:
     return job_id
 
 
-def _scan_plan(cfg: dict, limit: int = 0) -> dict:
-    admin = _admin_from_cfg(cfg)
+def _scan_plan(cfg: dict, limit: int = 0, payload: dict | None = None) -> dict:
+    admin = _admin_from_values(payload or {}, cfg)
     return core.build_401_relogin_plan(admin, _vault_path(cfg), limit)
 
 
@@ -444,6 +515,9 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self._send(200, INDEX_HTML.encode("utf-8"), "text/html; charset=utf-8")
             return
+        if path == "/api/settings":
+            self._json(200, {"settings": settings_store.safe_view(self.server.cfg)})  # type: ignore[attr-defined]
+            return
         if path == "/api/vault":
             records = account_vault.list_accounts(_vault_path(self.server.cfg))  # type: ignore[attr-defined]
             items = [
@@ -527,9 +601,61 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": "invalid json"})
             return
 
+        if path == "/api/settings":
+            settings_store.save(self.server.cfg, payload)  # type: ignore[attr-defined]
+            self._json(200, {"settings": settings_store.safe_view(self.server.cfg)})  # type: ignore[attr-defined]
+            return
+
+        if path == "/api/groups":
+            try:
+                _persist_settings(self.server.cfg, payload)  # type: ignore[attr-defined]
+                groups = _admin_from_values(payload, self.server.cfg).list_groups()  # type: ignore[attr-defined]
+                selected_id = payload.get("group_id") or self.server.cfg.get("group_id")  # type: ignore[attr-defined]
+                selected_name = str(self.server.cfg.get("group_name") or "").strip().lower()  # type: ignore[attr-defined]
+                if not selected_id and selected_name:
+                    for group in groups:
+                        if str(group.get("name") or "").strip().lower() == selected_name:
+                            selected_id = group.get("id")
+                            break
+                if not selected_id:
+                    for group in groups:
+                        if str(group.get("name") or "").strip().lower() == "gpt-free":
+                            selected_id = group.get("id")
+                            break
+                if not selected_id and groups:
+                    selected_id = groups[0].get("id")
+                self._json(200, {"items": [
+                    {"id": group.get("id"), "name": group.get("name", ""), "platform": group.get("platform", "")}
+                    for group in groups
+                ], "selected_id": selected_id})
+            except Exception as exc:  # noqa: BLE001
+                self._json(500, {"error": str(exc)})
+            return
+
+        if path == "/api/accounts":
+            try:
+                _persist_settings(self.server.cfg, payload)  # type: ignore[attr-defined]
+                accounts = _admin_from_values(payload, self.server.cfg).list_accounts()  # type: ignore[attr-defined]
+                items = [
+                    {
+                        "id": account.get("id"),
+                        "name": account.get("name", ""),
+                        "email": core.account_email(account),
+                        "status": account.get("status", ""),
+                        "error_message": account.get("error_message", ""),
+                        "plan_type": (account.get("credentials") or {}).get("plan_type", ""),
+                        "is_401": core.is_401_account(account),
+                    }
+                    for account in accounts
+                ]
+                self._json(200, {"items": items, "total": len(items), "401": sum(1 for item in items if item["is_401"])})
+            except Exception as exc:  # noqa: BLE001
+                self._json(500, {"error": str(exc)})
+            return
+
         if path == "/api/scan401":
             try:
-                plan = _scan_plan(self.server.cfg, int(payload.get("limit") or 0))  # type: ignore[attr-defined]
+                plan = _scan_plan(self.server.cfg, int(payload.get("limit") or 0), payload)  # type: ignore[attr-defined]
                 if not plan.get("accounts"):
                     self._json(200, {"job_id": "", "count": 0, "401_count": plan.get("401_count", 0), "missing": plan.get("missing", [])})
                     return
@@ -593,6 +719,7 @@ class Handler(BaseHTTPRequestHandler):
 def serve(args, cfg: dict) -> int:
     port = int(args.port or cfg.get("web_port", 8899))
     host = os.environ.get("POOLPILOT_WEB_HOST") or str(cfg.get("web_host", "127.0.0.1"))
+    cfg.update(settings_store.load(cfg))
     server = ThreadingHTTPServer((host, port), Handler)
     server.base_args = args  # type: ignore[attr-defined]
     server.cfg = cfg  # type: ignore[attr-defined]

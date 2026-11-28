@@ -1,90 +1,72 @@
 # PoolPilot
 
-**把 ChatGPT 账号批量接入 sub2api 号池的一体化工具。**
+**ChatGPT 账号批量接入 sub2api 的 Web 号池管理工具。**
 
-邮箱 + 密码 + 2FA 密钥，批量完成 ChatGPT 登录、OAuth token 换取、
-sub2api 账号创建、分组绑定、账号库保存、401 自动巡检和重新登录。
-
-> PoolPilot 是独立维护的本地工具，不依赖浏览器插件，也不改动 sub2api 源码。
+PoolPilot 只提供 Web 控制台：在浏览器里填写 sub2api 地址和管理员凭据，导入账号、选择分组、管理账号库、扫描 401，配置会自动保存到本地。
 
 ---
 
 ## 功能
 
-- **批量导入**：`邮箱----密码----2FA密钥` 一行一个账号，自动换成 OpenAI OAuth 账号写入 sub2api
-- **Team 多空间**：一个 ChatGPT 账号下的个人空间、多个 Team 空间分别生成独立 sub2api 账号
-- **只导入空间账号**：可跳过个人空间，只保留 Team/组织空间
-- **分组下拉**：一键拉取 sub2api 当前所有分组，直接选择导入目标
+- **批量导入**：`邮箱----密码----2FA密钥` 一行一个账号，自动换取 OpenAI OAuth token 并写入 sub2api
+- **Team 多空间**：一个账号下的个人空间、多个 Team 空间分别生成独立 sub2api 账号
+- **只导入空间账号**：跳过个人空间，只保留 Team/组织空间
+- **分组下拉**：一键获取 sub2api 当前全部分组，直接选择导入目标
 - **账号列表**：查看 sub2api 当前 OpenAI OAuth 账号、状态和 401 错误
-- **本地账号库**：自动保存导入过的账号，一键重新登录，无需重复粘贴密码和 2FA
-- **401 巡检**：扫描 sub2api 中的 401 账号，从账号库匹配凭据并自动重登更新
-- **定期扫描**：Web 控制台后台按分钟周期自动执行 401 巡检
-- **代理支持**：支持全局代理、每账号独立代理、代理池轮换
-- **批量导入 JSON**：可生成 `sub2api-data` 文件，用 sub2api 页面导入
+- **本地账号库**：自动保存导入过的账号，一键重新登录
+- **401 巡检**：扫描 401 账号并从账号库匹配凭据重登，支持定时扫描
+- **配置持久化**：站点、管理员凭据、分组、代理等保存在 `data/web-settings.json`
+- **代理支持**：全局代理、每账号代理、代理池
 
 ---
 
-## 快速开始
-
-### 1. 安装
+## Docker 部署
 
 ```bash
 git clone https://github.com/opensosen-ai/poolpilot.git
 cd poolpilot
-python3 -m venv venv
-./venv/bin/pip install -r requirements.txt
-```
 
-Windows：
-
-```powershell
-python -m venv venv
-.\venv\Scripts\pip install -r requirements.txt
-```
-
-### 2. Docker 部署（可选）
-
-```bash
 cp config.example.json config.json
-# 编辑 config.json 后
+mkdir -p data
+
 docker compose up -d --build
 ```
 
-Web 控制台监听容器内 `8901`，由反向代理转发。
+访问：
 
-### 3. 配置
-
-复制示例配置：
-
-```bash
-cp config.example.json config.json
-chmod 600 config.json
+```text
+http://127.0.0.1:8901
 ```
 
-编辑 `config.json`：
+首次打开后，在页面填写：
 
-```json
-{
-  "site": "http://127.0.0.1:8080",
-  "admin_key": "admin-your-key",
-  "group_name": "gpt-free",
-  "proxy": "",
-  "concurrency": 1
-}
-```
+- sub2api 地址
+- 管理员 API Key，或管理员邮箱 + 密码
+- 导入分组
+- 代理、并发
 
-`admin_key` 可以从 sub2api 数据库读取：
+点 **“保存配置到本地”**，配置会写入容器的 `data/web-settings.json`，下次打开自动恢复。
 
-```bash
-docker exec sub2api-postgres psql -U sub2api -d sub2api -t -A \
-  -c "select value from settings where key='admin_api_key';"
-```
+> 服务默认监听容器内 `0.0.0.0:8901`，建议通过 Caddy/Nginx 反向代理到 HTTPS 域名。
 
-### 4. 导入账号
+### 反向代理
 
-```bash
-python poolpilot.py -f accounts.txt
-```
+`deploy/Caddyfile.example` 提供了 Caddy 示例：
+
+- 自动 HTTPS
+- Basic Auth（可选）
+- HSTS
+- 反向代理到 `poolpilot-app:8901`
+
+---
+
+## Web 控制台功能
+
+### 1. 获取分组
+
+点击 **“获取分组”** 后，PoolPilot 会使用当前页面填写的站点和管理员凭据实时请求 sub2api，不会使用旧缓存。
+
+### 2. 导入账号
 
 账号格式：
 
@@ -94,114 +76,59 @@ user2@example.com----password456----JBSWY3DPEHPK3PXP----http://user:pass@1.2.3.4
 ```
 
 - 分隔符支持 `----` 或 `|`
-- 第 3 列是 2FA **长期密钥**（base32）或 `otpauth://` 链接
-- 第 4 列可选，单独指定该账号代理
+- 第 3 列是 2FA 长期密钥（base32）或 `otpauth://` 链接
+- 第 4 列可选，单独指定代理
 - 密码包含连续 4 个以上短横线时，请改用 `|`
 
-### 5. 常用命令
+账号输入框的内容保存在浏览器 localStorage 中，刷新页面不会丢失。
 
-```bash
-# Team 账号：导入所有空间（个人 + Team）
-python poolpilot.py -f accounts.txt --all-workspaces
+### 3. Team 多空间
 
-# Team 账号：只导入 Team/组织空间
-python poolpilot.py -f accounts.txt --all-workspaces --skip-personal
+勾选 **“Team 账号导入所有空间”**：
 
-# 已存在同邮箱账号时更新原账号，适合补 401
-python poolpilot.py -f accounts.txt --update-existing
+- 读取账号下的全部 workspace
+- 每个 workspace 生成独立 sub2api 账号
+- 名称自动带上空间名，如 `user@example.com [Team A]`
+- `extra.workspace_id` / `extra.workspace_name` / `extra.workspace_kind` 记录空间信息
 
-# 从本地账号库一键重登
-python poolpilot.py --from-vault
-python poolpilot.py --from-vault --vault-email user@example.com
+如果只导入 Team/组织空间，勾选 **“只导入空间账号（跳过个人空间）”**。
 
-# 扫描并重新登录 sub2api 中的 401 账号
-python poolpilot.py --scan-401
-python poolpilot.py --scan-401 --scan-limit 10
+### 4. 账号库与一键重登
 
-# 只生成 sub2api 导入 JSON
-python poolpilot.py -f accounts.txt --no-import --json-out sub2api-import.json
-```
+每次提交过的账号会保存到 `data/accounts-vault.json`（权限 600）。
 
----
+页面下方的“已登录账号”列表支持：
 
-## Web 控制台
+- 勾选账号
+- 点 **“重新登录选中账号”**
+- 自动使用保存的密码和 2FA，无需重新粘贴
 
-```bash
-python poolpilot.py --serve --port 8899
-```
+### 5. 401 巡检
 
-打开 `http://127.0.0.1:8899/`。
+- **扫描并重登 401 账号**：扫描 sub2api 中 401 的 OpenAI OAuth 账号，从账号库匹配邮箱后重登并更新
+- **定期扫描**：按分钟周期自动执行扫描
 
-控制台提供：
-
-- 导入账号表单
-- **获取分组** 按钮和分组下拉
-- sub2api 当前 OpenAI OAuth 账号列表
-- 本地账号库和“重新登录选中账号”
-- **扫描并重登 401 账号**
-- **定期扫描**（每 N 分钟自动执行）
-
-服务器上使用时建议通过 SSH 隧道访问：
-
-```bash
-ssh -L 8899:127.0.0.1:8899 root@your-server
-```
+账号库中没有凭据的账号会显示在 `missing` 列表，需要先导入一次。
 
 ---
 
-## Team 多空间说明
+## 配置与数据
 
-同一个 ChatGPT 账号可能有多个空间：
+| 文件 | 内容 |
+|---|---|
+| `data/web-settings.json` | Web 端保存的站点、管理员凭据、分组、代理等 |
+| `data/accounts-vault.json` | 本地账号库，含邮箱、密码、2FA 密钥 |
+| `config.json` | 容器首次启动使用的初始配置（可被 Web 设置覆盖） |
 
-- 个人空间（Personal）
-- 一个或多个 Team / 组织空间
-
-使用 `--all-workspaces` 时，PoolPilot 会先读取 workspace 列表，再逐个空间选择并换取各自的 OAuth token。
-每个空间在 sub2api 中是一条独立账号，名称形如：
-
-```text
-user@example.com [Personal]
-user@example.com [Team A]
-```
-
-不同空间的 `chatgpt_account_id` 不同，不会互相覆盖；`--update-existing` 也会优先按空间账号 ID 匹配。
-
-如果只要 Team/组织空间：
-
-```bash
-python poolpilot.py -f accounts.txt --all-workspaces --skip-personal
-```
-
-Team 账号的每个空间都要单独走一次 2FA 登录，建议先用 `--concurrency 1` 处理单个账号验证。
+所有文件权限应为 `600`。`data/` 需要挂载到持久卷，容器重启后配置不会丢失。
 
 ---
 
-## 401 巡检
+## 安全
 
-```bash
-# 扫描 401，并从本地账号库匹配邮箱后重登
-python poolpilot.py --scan-401
-```
-
-规则：
-
-1. 拉取 sub2api 的 OpenAI OAuth 账号列表
-2. 筛选 `error_message` 包含 `401`、`unauthorized`、`invalid_token` 等标记的账号
-3. 从本地 `accounts-vault.json` 找到同邮箱的密码和 2FA
-4. 重登后用 `PUT /api/v1/admin/accounts/{id}` 更新原账号
-5. 账号库中没有凭据的账号会列入 `missing` 列表
-
-Web 控制台可以开启“定期扫描”，默认关闭。
-
----
-
-## 数据与安全
-
-- `accounts-vault.json` 保存邮箱、密码、2FA 密钥，用于一键重登，权限必须保持 `600`
-- `config.json` 保存 sub2api 管理 Key，权限建议 `600`
-- 生成的导入 JSON 包含 OAuth token，等同敏感凭据
-- Web 控制台只监听 `127.0.0.1`，不要直接暴露到公网
-- 所有账号操作仅在本机或受控服务器执行
+- `data/web-settings.json` 和 `data/accounts-vault.json` 含敏感凭据，请限制文件权限
+- Web 控制台不要直接暴露到公网；建议在 Caddy/Nginx 前增加认证
+- 生成的 OAuth token 与账号密码等同敏感信息
 
 ---
 
@@ -209,20 +136,20 @@ Web 控制台可以开启“定期扫描”，默认关闭。
 
 ```text
 poolpilot/
-├── poolpilot.py          # CLI 主程序
-├── webui.py              # 本地 Web 控制台
+├── poolpilot.py          # 主程序（Web 启动入口）
+├── webui.py              # Web 控制台
+├── web_settings.py       # Web 配置持久化
 ├── vault.py              # 本地账号库
 ├── protocol/             # OpenAI / OAuth 协议工具
-├── tests/                # mock 与 smoke tests
+├── deploy/Caddyfile.example
 ├── config.example.json
 ├── accounts.example.txt
 ├── requirements.txt
-└── run.sh / run.bat
+└── docker-compose.yml
 ```
 
 ---
 
 ## License
 
-本项目使用 MIT License。仓库包含的协议工具文件保留了其原始 MIT 许可声明，
-详见 `LICENSES/third-party-MIT.txt`。
+MIT License。仓库包含的协议工具文件保留其原始 MIT 许可声明，详见 `LICENSES/third-party-MIT.txt`。

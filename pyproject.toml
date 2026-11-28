@@ -18,5 +18,5 @@ dependencies = [
 poolpilot = "poolpilot:main"
 
 [tool.setuptools]
-py-modules = ["poolpilot", "webui", "vault"]
+py-modules = ["poolpilot", "webui", "vault", "web_settings"]
 packages = ["protocol"]

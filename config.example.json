@@ -14,7 +14,7 @@
   "update_existing": false,
   "all_workspaces": false,
   "skip_personal": false,
-  "vault_path": "",
+  "vault_path": "data/accounts-vault.json",
   "import_batch_size": 10,
   "json_out": ""
 }
