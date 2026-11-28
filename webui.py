@@ -81,7 +81,7 @@ INDEX_HTML = r"""<!doctype html>
     <div class="card">
       <label>账号列表（每行：邮箱----密码----2FA密钥[----代理]）</label>
       <textarea id="accounts" spellcheck="false" autocomplete="off"></textarea>
-      <div class="hint">每行一个账号，格式：邮箱----密码----2FA长期密钥。2FA 不是 6 位动态码；密码含连续 4 个短横线时请用 | 分隔。输入内容会自动持久化到服务器本地。</div>
+      <div class="hint">每行一个账号，格式：邮箱----密码----2FA长期密钥。2FA 不是 6 位动态码；密码含连续 4 个短横线时请用 | 分隔。输入内容会持久化到服务器本地；导入成功的行会自动从输入框移除，失败的行保留以便重试。</div>
     </div>
     <div class="card">
       <label>sub2api 地址</label>
@@ -233,7 +233,13 @@ async function poll() {
   }).join('');
   $('results').innerHTML = `<table><thead><tr><th>#</th><th>邮箱</th><th>状态</th><th>套餐</th><th>账号ID</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`;
   if (data.status === 'running') setTimeout(poll, 1000);
-  else { $('start').disabled = false; loadVault(); }
+  else {
+    $('start').disabled = false;
+    if (data.has_accounts_text && data.remaining_accounts_text !== undefined) {
+      $('accounts').value = data.remaining_accounts_text;
+    }
+    loadVault();
+  }
 }
 async function loadVault() {
   try {
@@ -460,7 +466,8 @@ def _vault_path(cfg: dict) -> str:
 
 def _create_job(accounts: list[core.AccountLine], payload: dict, base_args, cfg: dict) -> str:
     _persist_settings(cfg, payload)
-    if "accounts_text" in payload:
+    has_accounts_text = "accounts_text" in payload
+    if has_accounts_text:
         settings_store.save_draft(cfg, payload.get("accounts_text", ""))
     job_id = uuid.uuid4().hex
     args = _build_args(payload, base_args, cfg)
@@ -470,6 +477,7 @@ def _create_job(accounts: list[core.AccountLine], payload: dict, base_args, cfg:
         "status_text": f"正在处理 {len(accounts)} 个账号…",
         "created_at": time.time(),
         "items": [],
+        "has_accounts_text": has_accounts_text,
         "summary": {"total": len(accounts), "success": 0, "failed": 0},
     }
     with JOBS_LOCK:
@@ -549,10 +557,24 @@ def _run_job(job_id: str, accounts: list[core.AccountLine], args: SimpleNamespac
                     "duration_seconds": round(result.duration, 2),
                 }
             )
+        remaining_text = ""
+        if job.get("has_accounts_text"):
+            bad_emails = {
+                str(item["email"]).lower()
+                for item in items
+                if item["status"] in ("failed", "import_failed")
+            }
+            remaining_text = "\n".join(
+                account.raw for account in accounts
+                if account.email.lower() in bad_emails and account.raw
+            )
+            settings_store.save_draft(cfg, remaining_text)
         with JOBS_LOCK:
             job["status"] = "done"
             job["status_text"] = "任务完成"
             job["items"] = items
+            if job.get("has_accounts_text"):
+                job["remaining_accounts_text"] = remaining_text
             job["summary"] = {
                 "total": len(items),
                 "success": sum(1 for x in items if x["status"] in ("success", "imported", "updated", "skipped")),
