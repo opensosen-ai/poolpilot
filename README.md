@@ -48,6 +48,14 @@ http://127.0.0.1:8901
 
 > 服务默认监听容器内 `0.0.0.0:8901`，建议通过 Caddy/Nginx 反向代理到 HTTPS 域名。
 
+### 升级
+
+```bash
+docker compose up -d --build
+```
+
+`data/` 是宿主机目录，升级镜像不会清空数据。不要执行 `rm -rf data` 或手工删除其中的文件；`data/web-settings.json`、`data/accounts-draft.txt`、`data/accounts-vault.json` 都是持久化数据。
+
 ### 反向代理
 
 `deploy/Caddyfile.example` 提供了 Caddy 示例：
