@@ -136,6 +136,10 @@ INDEX_HTML = r"""<!doctype html>
 let jobId = null;
 let savedSettings = {};
 const $ = (id) => document.getElementById(id);
+if (new URLSearchParams(location.search).get('fresh') === '1') {
+  Object.keys(localStorage).filter((key) => key.startsWith('poolpilot.')).forEach((key) => localStorage.removeItem(key));
+  history.replaceState({}, '', location.pathname);
+}
 function formConfig() {
   return {
     site: $('site').value.trim(),

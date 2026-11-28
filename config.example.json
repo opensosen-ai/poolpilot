@@ -1,9 +1,9 @@
 {
-  "site": "http://127.0.0.1:8080",
+  "site": "",
   "admin_key": "",
   "admin_email": "",
   "admin_password": "",
-  "group_name": "gpt-free",
+  "group_name": "",
   "proxy": "",
   "concurrency": 1,
   "delay": 1.0,
