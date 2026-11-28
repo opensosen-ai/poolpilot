@@ -42,7 +42,17 @@ python -m venv venv
 .\venv\Scripts\pip install -r requirements.txt
 ```
 
-### 2. 配置
+### 2. Docker 部署（可选）
+
+```bash
+cp config.example.json config.json
+# 编辑 config.json 后
+docker compose up -d --build
+```
+
+Web 控制台监听容器内 `8901`，由反向代理转发。
+
+### 3. 配置
 
 复制示例配置：
 
@@ -70,7 +80,7 @@ docker exec sub2api-postgres psql -U sub2api -d sub2api -t -A \
   -c "select value from settings where key='admin_api_key';"
 ```
 
-### 3. 导入账号
+### 4. 导入账号
 
 ```bash
 python poolpilot.py -f accounts.txt
@@ -88,7 +98,7 @@ user2@example.com----password456----JBSWY3DPEHPK3PXP----http://user:pass@1.2.3.4
 - 第 4 列可选，单独指定该账号代理
 - 密码包含连续 4 个以上短横线时，请改用 `|`
 
-### 4. 常用命令
+### 5. 常用命令
 
 ```bash
 # Team 账号：导入所有空间（个人 + Team）

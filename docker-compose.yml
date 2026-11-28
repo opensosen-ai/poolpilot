@@ -1,0 +1,17 @@
+services:
+  poolpilot:
+    build: .
+    container_name: poolpilot-app
+    restart: unless-stopped
+    volumes:
+      - ./config.json:/app/config.json:ro
+      - ./data:/app/data
+    expose:
+      - "8901"
+    networks:
+      - sub2api-network
+
+networks:
+  sub2api-network:
+    external: true
+    name: sub2api-opensosen_sub2api-network
