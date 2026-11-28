@@ -291,6 +291,22 @@ async function updateScanSchedule() {
 }
 $('load_groups').addEventListener('click', loadGroups);
 $('refresh_accounts').addEventListener('click', loadAccounts);
+$('group_trigger').addEventListener('click', (event) => {
+  event.stopPropagation();
+  $('group_panel').hidden = !$('group_panel').hidden;
+});
+$('group_panel').addEventListener('click', (event) => event.stopPropagation());
+$('group_options').addEventListener('change', (event) => {
+  if (!event.target.classList.contains('group-checkbox')) return;
+  const checked = Array.from(document.querySelectorAll('.group-checkbox:checked'));
+  if (checked.length > 2) {
+    event.target.checked = false;
+    alert('最多同时选择 2 个分组');
+    return;
+  }
+  updateGroupTrigger();
+});
+document.addEventListener('click', () => { $('group_panel').hidden = true; });
 $('save_settings').addEventListener('click', async () => {
   try { await saveSettings(); $('status').textContent = '配置已保存到服务器本地'; }
   catch (err) { $('status').textContent = '保存失败: ' + err.message; }
