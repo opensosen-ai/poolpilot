@@ -64,6 +64,13 @@ INDEX_HTML = r"""<!doctype html>
   .bad { color: var(--bad); }
   .skip { color: #f6c453; }
   pre { background:#0c1426; border:1px solid var(--line); border-radius:10px; padding:12px; overflow:auto; font-size:12px; }
+  .multi-select { position:relative; flex:1; }
+  .multi-trigger { width:100%; margin-top:0; padding:10px 11px; text-align:left; background:#0c1426; border:1px solid var(--line); color:var(--text); border-radius:9px; font-weight:500; }
+  .multi-panel { position:absolute; z-index:20; left:0; right:0; top:calc(100% + 5px); background:#0c1426; border:1px solid var(--line); border-radius:10px; max-height:240px; overflow:auto; padding:6px; box-shadow:0 14px 30px rgba(0,0,0,.35); }
+  .multi-option { display:flex; align-items:center; gap:9px; padding:8px; border-radius:7px; color:var(--text); font-size:13px; cursor:pointer; }
+  .multi-option:hover { background:#16203a; }
+  .multi-option input { width:auto; accent-color:#4f8cff; }
+  .multi-hint { color:var(--muted); font-size:11px; margin-top:5px; }
 </style>
 </head>
 <body>
@@ -74,7 +81,7 @@ INDEX_HTML = r"""<!doctype html>
     <div class="card">
       <label>账号列表（每行：邮箱----密码----2FA密钥[----代理]）</label>
       <textarea id="accounts" spellcheck="false" autocomplete="off"></textarea>
-      <div class="hint">每行一个账号，格式：邮箱----密码----2FA长期密钥。2FA 不是 6 位动态码；密码含连续 4 个短横线时请用 | 分隔。内容会自动保存在本机浏览器。</div>
+      <div class="hint">每行一个账号，格式：邮箱----密码----2FA长期密钥。2FA 不是 6 位动态码；密码含连续 4 个短横线时请用 | 分隔。输入内容会自动持久化到服务器本地。</div>
     </div>
     <div class="card">
       <label>sub2api 地址</label>
@@ -89,10 +96,15 @@ INDEX_HTML = r"""<!doctype html>
         <div>
           <label>导入分组</label>
           <div style="display:flex;gap:8px;align-items:center">
-            <select id="group_id" multiple size="6" style="flex:1"></select>
+            <div class="multi-select" id="group_multiselect">
+              <button id="group_trigger" type="button" class="multi-trigger">请选择分组</button>
+              <div id="group_panel" class="multi-panel" hidden>
+                <div id="group_options"></div>
+              </div>
+            </div>
             <button id="load_groups" type="button" style="width:auto;margin-top:0;padding:9px 10px;white-space:nowrap">获取分组</button>
           </div>
-          <div class="hint" style="margin-top:6px">按住 Ctrl / Cmd 可多选分组</div>
+          <div class="multi-hint">下拉多选，最多同时选择 2 个分组</div>
         </div>
         <div><label>并发</label><input id="concurrency" type="number" min="1" max="10" value="2"></div>
       </div>
@@ -137,26 +149,36 @@ INDEX_HTML = r"""<!doctype html>
 let jobId = null;
 let savedSettings = {};
 const $ = (id) => document.getElementById(id);
-if (new URLSearchParams(location.search).get('fresh') === '1') {
-  Object.keys(localStorage).filter((key) => key.startsWith('poolpilot.')).forEach((key) => localStorage.removeItem(key));
-  history.replaceState({}, '', location.pathname);
+let groupChoices = [];
+function selectedGroupIds() {
+  return Array.from(document.querySelectorAll('.group-checkbox:checked')).map((item) => String(item.value));
+}
+function updateGroupTrigger() {
+  const ids = selectedGroupIds();
+  const names = ids.map((id) => {
+    const group = groupChoices.find((item) => String(item.id) === id);
+    return group ? group.name : id;
+  });
+  $('group_trigger').textContent = names.length ? names.join(' + ') : '请选择分组';
 }
 function formConfig() {
-  const selected = Array.from($('group_id').selectedOptions);
+  const ids = selectedGroupIds();
+  const first = groupChoices.find((item) => String(item.id) === (ids[0] || ''));
   return {
     site: $('site').value.trim(),
     admin_key: $('admin_key').value.trim(),
     admin_email: $('admin_email').value.trim(),
     admin_password: $('admin_password').value,
-    group_id: selected.length ? selected[0].value : '',
-    group_ids: selected.map((item) => item.value),
-    group_name: selected.length ? selected[0].textContent.replace(/\s*\[.*\]$/, '') : '',
+    group_id: ids[0] || '',
+    group_ids: ids,
+    group_name: first ? first.name : '',
     proxy: $('proxy').value.trim(),
     concurrency: Number($('concurrency').value || 1),
   };
 }
 async function saveSettings() {
-  const resp = await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(formConfig())});
+  const payload = { ...formConfig(), accounts_text: $('accounts').value };
+  const resp = await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
   const data = await resp.json();
   if (!resp.ok) throw new Error(data.error || '保存配置失败');
   savedSettings = data.settings || {};
@@ -167,6 +189,7 @@ async function loadSettings() {
     const resp = await fetch('/api/settings');
     const data = await resp.json();
     savedSettings = data.settings || {};
+    $('accounts').value = savedSettings.accounts_text || '';
     $('site').value = savedSettings.site || '';
     $('admin_email').value = savedSettings.admin_email || '';
     $('admin_key').placeholder = savedSettings.admin_key_set ? '已保存，留空沿用' : 'admin-...';
@@ -228,16 +251,13 @@ async function loadGroups() {
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || '获取分组失败');
-    const select = $('group_id');
+    groupChoices = Array.isArray(data.items) ? data.items : [];
     let wanted = Array.isArray(savedSettings.group_ids) ? savedSettings.group_ids.map(String) : [];
     if (!wanted.length && data.selected_ids) wanted = data.selected_ids.map(String);
     if (!wanted.length && data.selected_id) wanted = [String(data.selected_id)];
-    select.innerHTML = (data.items || []).map((item) => `<option value="${item.id}">${escapeHtml(item.name)}${item.platform ? ' [' + escapeHtml(item.platform) + ']' : ''}</option>`).join('');
-    Array.from(select.options).forEach((option) => { option.selected = wanted.includes(String(option.value)); });
-    if (!Array.from(select.selectedOptions).length && data.selected_id) {
-      const first = Array.from(select.options).find((option) => String(option.value) === String(data.selected_id));
-      if (first) first.selected = true;
-    }
+    wanted = wanted.slice(0, 2);
+    $('group_options').innerHTML = groupChoices.map((item) => `<label class="multi-option"><input class="group-checkbox" type="checkbox" value="${item.id}" ${wanted.includes(String(item.id)) ? 'checked' : ''}><span>${escapeHtml(item.name)}${item.platform ? ' [' + escapeHtml(item.platform) + ']' : ''}</span></label>`).join('');
+    updateGroupTrigger();
   } catch (err) { $('status').textContent = err.message; }
 }
 async function loadAccounts() {
@@ -272,10 +292,14 @@ async function updateScanSchedule() {
 $('load_groups').addEventListener('click', loadGroups);
 $('refresh_accounts').addEventListener('click', loadAccounts);
 $('save_settings').addEventListener('click', async () => {
-  try { await saveSettings(); $('status').textContent = '配置已保存到本地'; }
+  try { await saveSettings(); $('status').textContent = '配置已保存到服务器本地'; }
   catch (err) { $('status').textContent = '保存失败: ' + err.message; }
 });
-$('accounts').addEventListener('input', () => localStorage.setItem('poolpilot.accounts', $('accounts').value));
+let draftTimer = null;
+$('accounts').addEventListener('input', () => {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => { saveSettings().catch(() => {}); }, 700);
+});
 $('auto_scan').addEventListener('change', updateScanSchedule);
 $('scan_interval').addEventListener('change', updateScanSchedule);
 $('scan401').addEventListener('click', async () => {
@@ -319,7 +343,6 @@ $('relogin').addEventListener('click', async () => {
   } finally { $('relogin').disabled = false; }
 });
 async function initConsole() {
-  $('accounts').value = localStorage.getItem('poolpilot.accounts') || '';
   await loadSettings();
   await loadGroups();
   await loadAccounts();
@@ -421,6 +444,8 @@ def _vault_path(cfg: dict) -> str:
 
 def _create_job(accounts: list[core.AccountLine], payload: dict, base_args, cfg: dict) -> str:
     _persist_settings(cfg, payload)
+    if "accounts_text" in payload:
+        settings_store.save_draft(cfg, payload.get("accounts_text", ""))
     job_id = uuid.uuid4().hex
     args = _build_args(payload, base_args, cfg)
     job = {
@@ -549,7 +574,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, INDEX_HTML.encode("utf-8"), "text/html; charset=utf-8")
             return
         if path == "/api/settings":
-            self._json(200, {"settings": settings_store.safe_view(self.server.cfg)})  # type: ignore[attr-defined]
+            settings = settings_store.safe_view(self.server.cfg)  # type: ignore[attr-defined]
+            settings["accounts_text"] = settings_store.load_draft(self.server.cfg)  # type: ignore[attr-defined]
+            self._json(200, {"settings": settings})
             return
         if path == "/api/vault":
             records = account_vault.list_accounts(_vault_path(self.server.cfg))  # type: ignore[attr-defined]
@@ -635,8 +662,13 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/settings":
-            settings_store.save(self.server.cfg, payload)  # type: ignore[attr-defined]
-            self._json(200, {"settings": settings_store.safe_view(self.server.cfg)})  # type: ignore[attr-defined]
+            setting_payload = {key: value for key, value in payload.items() if key != "accounts_text"}
+            settings_store.save(self.server.cfg, setting_payload)  # type: ignore[attr-defined]
+            if "accounts_text" in payload:
+                settings_store.save_draft(self.server.cfg, payload.get("accounts_text", ""))  # type: ignore[attr-defined]
+            settings = settings_store.safe_view(self.server.cfg)  # type: ignore[attr-defined]
+            settings["accounts_text"] = settings_store.load_draft(self.server.cfg)  # type: ignore[attr-defined]
+            self._json(200, {"settings": settings})
             return
 
         if path == "/api/groups":

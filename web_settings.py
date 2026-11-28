@@ -47,6 +47,8 @@ def save(cfg: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
                 continue
             if key in ("admin_key", "admin_password") and str(value).strip() == "":
                 continue
+            if key in ("group_id", "group_ids", "group_name") and value in ("", [], None):
+                continue
             current[key] = value
         file.parent.mkdir(parents=True, exist_ok=True)
         tmp = file.with_suffix(file.suffix + ".tmp")
@@ -62,6 +64,38 @@ def save(cfg: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
             pass
         cfg.update(current)
         return current
+
+
+def draft_path(cfg: dict[str, Any]) -> Path:
+    return settings_path(cfg).parent / "accounts-draft.txt"
+
+
+def load_draft(cfg: dict[str, Any]) -> str:
+    file = draft_path(cfg)
+    with _LOCK:
+        if not file.exists():
+            return ""
+        try:
+            return file.read_text(encoding="utf-8")
+        except Exception:
+            return ""
+
+
+def save_draft(cfg: dict[str, Any], text: str) -> None:
+    file = draft_path(cfg)
+    with _LOCK:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = file.with_suffix(file.suffix + ".tmp")
+        tmp.write_text(str(text or ""), encoding="utf-8")
+        try:
+            tmp.chmod(0o600)
+        except Exception:
+            pass
+        os.replace(tmp, file)
+        try:
+            file.chmod(0o600)
+        except Exception:
+            pass
 
 
 def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:

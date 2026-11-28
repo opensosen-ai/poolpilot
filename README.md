@@ -79,7 +79,7 @@ user2@example.com----password456----JBSWY3DPEHPK3PXP----http://user:pass@1.2.3.4
 - 第 4 列可选，单独指定代理
 - 密码包含连续 4 个以上短横线时，请改用 `|`
 
-账号输入框的内容保存在浏览器 localStorage 中，刷新页面不会丢失。
+账号输入框的内容会自动保存到服务器本地的 `data/accounts-draft.txt`，刷新页面或重启容器不会丢失。
 
 ### 3. Team 多空间
 
@@ -116,6 +116,7 @@ user2@example.com----password456----JBSWY3DPEHPK3PXP----http://user:pass@1.2.3.4
 | 文件 | 内容 |
 |---|---|
 | `data/web-settings.json` | Web 端保存的站点、管理员凭据、分组、代理等 |
+| `data/accounts-draft.txt` | 账号输入框的服务器本地草稿，权限 600 |
 | `data/accounts-vault.json` | 本地账号库，含邮箱、密码、2FA 密钥 |
 | `config.json` | 容器首次启动使用的初始配置（可被 Web 设置覆盖） |
 
