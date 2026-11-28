@@ -7,3 +7,6 @@ sub2api-import-*.json
 venv/
 __pycache__/
 *.pyc
+
+web-settings.json
+webui*.log
