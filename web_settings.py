@@ -65,12 +65,22 @@ def save(cfg: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
 
 
 def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:
+    raw_group_ids = cfg.get("group_ids")
+    if not isinstance(raw_group_ids, list):
+        raw_group_ids = [cfg.get("group_id")] if cfg.get("group_id") not in (None, "") else []
+    group_ids = []
+    for value in raw_group_ids:
+        try:
+            group_ids.append(int(value))
+        except (TypeError, ValueError):
+            continue
     return {
         "site": cfg.get("site", ""),
         "admin_email": cfg.get("admin_email", ""),
         "admin_key_set": bool(str(cfg.get("admin_key") or "").strip()),
         "admin_password_set": bool(str(cfg.get("admin_password") or "").strip()),
-        "group_id": cfg.get("group_id", ""),
+        "group_id": group_ids[0] if group_ids else "",
+        "group_ids": group_ids,
         "group_name": cfg.get("group_name", ""),
         "proxy": cfg.get("proxy", ""),
         "concurrency": cfg.get("concurrency", 1),

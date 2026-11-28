@@ -89,9 +89,10 @@ INDEX_HTML = r"""<!doctype html>
         <div>
           <label>导入分组</label>
           <div style="display:flex;gap:8px;align-items:center">
-            <select id="group_id" style="flex:1"></select>
+            <select id="group_id" multiple size="6" style="flex:1"></select>
             <button id="load_groups" type="button" style="width:auto;margin-top:0;padding:9px 10px;white-space:nowrap">获取分组</button>
           </div>
+          <div class="hint" style="margin-top:6px">按住 Ctrl / Cmd 可多选分组</div>
         </div>
         <div><label>并发</label><input id="concurrency" type="number" min="1" max="10" value="2"></div>
       </div>
@@ -141,13 +142,15 @@ if (new URLSearchParams(location.search).get('fresh') === '1') {
   history.replaceState({}, '', location.pathname);
 }
 function formConfig() {
+  const selected = Array.from($('group_id').selectedOptions);
   return {
     site: $('site').value.trim(),
     admin_key: $('admin_key').value.trim(),
     admin_email: $('admin_email').value.trim(),
     admin_password: $('admin_password').value,
-    group_id: $('group_id').value,
-    group_name: $('group_id').selectedOptions[0] ? $('group_id').selectedOptions[0].textContent.replace(/\s*\[.*\]$/, '') : '',
+    group_id: selected.length ? selected[0].value : '',
+    group_ids: selected.map((item) => item.value),
+    group_name: selected.length ? selected[0].textContent.replace(/\s*\[.*\]$/, '') : '',
     proxy: $('proxy').value.trim(),
     concurrency: Number($('concurrency').value || 1),
   };
@@ -226,10 +229,15 @@ async function loadGroups() {
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || '获取分组失败');
     const select = $('group_id');
-    const wanted = String(savedSettings.group_id || data.selected_id || '');
+    let wanted = Array.isArray(savedSettings.group_ids) ? savedSettings.group_ids.map(String) : [];
+    if (!wanted.length && data.selected_ids) wanted = data.selected_ids.map(String);
+    if (!wanted.length && data.selected_id) wanted = [String(data.selected_id)];
     select.innerHTML = (data.items || []).map((item) => `<option value="${item.id}">${escapeHtml(item.name)}${item.platform ? ' [' + escapeHtml(item.platform) + ']' : ''}</option>`).join('');
-    if (wanted) select.value = wanted;
-    if (data.selected_id && (!select.value || select.value === '')) select.value = String(data.selected_id);
+    Array.from(select.options).forEach((option) => { option.selected = wanted.includes(String(option.value)); });
+    if (!Array.from(select.selectedOptions).length && data.selected_id) {
+      const first = Array.from(select.options).find((option) => String(option.value) === String(data.selected_id));
+      if (first) first.selected = true;
+    }
   } catch (err) { $('status').textContent = err.message; }
 }
 async function loadAccounts() {
@@ -328,13 +336,27 @@ function escapeHtml(value) {
 """
 
 
+def _group_id_string(payload: dict, cfg: dict) -> str:
+    raw = payload.get("group_ids")
+    if isinstance(raw, list):
+        values = [str(item).strip() for item in raw if str(item).strip()]
+        if values:
+            return ",".join(values)
+    if payload.get("group_id") not in (None, ""):
+        return str(payload.get("group_id"))
+    cfg_ids = cfg.get("group_ids")
+    if isinstance(cfg_ids, list) and cfg_ids:
+        return ",".join(str(item) for item in cfg_ids)
+    return str(cfg.get("group_id") or "")
+
+
 def _build_args(payload: dict, base_args, cfg: dict) -> SimpleNamespace:
     return SimpleNamespace(
         site=payload.get("site") or cfg.get("site", "") or base_args.site,
         admin_key=payload.get("admin_key") or cfg.get("admin_key", "") or base_args.admin_key,
         admin_email=payload.get("admin_email") or cfg.get("admin_email", ""),
         admin_password=payload.get("admin_password") or cfg.get("admin_password", ""),
-        group_id=str(payload.get("group_id") or cfg.get("group_id") or ""),
+        group_id=_group_id_string(payload, cfg),
         group_name=payload.get("group_name") or cfg.get("group_name", ""),
         proxy=payload.get("proxy") if payload.get("proxy") is not None else cfg.get("proxy", ""),
         proxy_file="",
@@ -380,8 +402,15 @@ def _admin_from_values(payload: dict, cfg: dict) -> core.Sub2APIAdmin:
 
 
 def _persist_settings(cfg: dict, payload: dict) -> None:
-    keys = ("site", "admin_key", "admin_email", "admin_password", "group_id", "group_name", "proxy", "concurrency")
-    updates = {key: payload[key] for key in keys if key in payload}
+    keys = ("site", "admin_key", "admin_email", "admin_password", "group_id", "group_ids", "group_name", "proxy", "concurrency")
+    updates = {}
+    for key in keys:
+        if key not in payload:
+            continue
+        value = payload[key]
+        if key in ("group_id", "group_ids", "group_name") and value in ("", [], None):
+            continue
+        updates[key] = value
     if updates:
         settings_store.save(cfg, updates)
 
@@ -614,24 +643,32 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 _persist_settings(self.server.cfg, payload)  # type: ignore[attr-defined]
                 groups = _admin_from_values(payload, self.server.cfg).list_groups()  # type: ignore[attr-defined]
-                selected_id = payload.get("group_id") or self.server.cfg.get("group_id")  # type: ignore[attr-defined]
+                raw_selected = payload.get("group_ids")
+                if not isinstance(raw_selected, list) or not raw_selected:
+                    raw_selected = self.server.cfg.get("group_ids") or []  # type: ignore[attr-defined]
+                selected_ids = []
+                for value in raw_selected:
+                    try:
+                        selected_ids.append(int(value))
+                    except (TypeError, ValueError):
+                        continue
                 selected_name = str(self.server.cfg.get("group_name") or "").strip().lower()  # type: ignore[attr-defined]
-                if not selected_id and selected_name:
+                if not selected_ids and selected_name:
                     for group in groups:
                         if str(group.get("name") or "").strip().lower() == selected_name:
-                            selected_id = group.get("id")
+                            selected_ids = [group.get("id")]
                             break
-                if not selected_id:
+                if not selected_ids:
                     for group in groups:
                         if str(group.get("name") or "").strip().lower() == "gpt-free":
-                            selected_id = group.get("id")
+                            selected_ids = [group.get("id")]
                             break
-                if not selected_id and groups:
-                    selected_id = groups[0].get("id")
+                if not selected_ids and groups:
+                    selected_ids = [groups[0].get("id")]
                 self._json(200, {"items": [
                     {"id": group.get("id"), "name": group.get("name", ""), "platform": group.get("platform", "")}
                     for group in groups
-                ], "selected_id": selected_id})
+                ], "selected_id": selected_ids[0] if selected_ids else None, "selected_ids": selected_ids})
             except Exception as exc:  # noqa: BLE001
                 self._json(500, {"error": str(exc)})
             return
