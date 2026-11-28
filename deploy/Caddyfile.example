@@ -1,0 +1,30 @@
+# PoolPilot reverse proxy example (Caddy)
+#
+# Caddy obtains an HTTPS certificate automatically and redirects
+# plain HTTP to HTTPS. Put this site block in front of the Docker
+# service published on the `sub2api-opensosen_sub2api-network` network.
+#
+# Generate the password hash:
+#   docker exec <caddy-container> caddy hash-password --plaintext 'change-me'
+
+poolpilot.example.com {
+	encode gzip
+	basic_auth {
+		admin $2a$14$REPLACE_WITH_CADDY_HASH
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy poolpilot-app:8901 {
+		header_up X-Real-IP {client_ip}
+		header_up X-Forwarded-For {client_ip}
+		flush_interval -1
+		transport http {
+			dial_timeout 10s
+			response_header_timeout 300s
+			read_timeout 600s
+			write_timeout 600s
+		}
+	}
+}
