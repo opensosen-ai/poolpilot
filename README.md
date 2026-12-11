@@ -17,6 +17,9 @@ PoolPilot 只提供 Web 控制台：在浏览器里填写 sub2api 地址和管�
 - **401 巡检**：扫描 401 账号并从账号库匹配凭据重登，支持定时扫描
 - **配置持久化**：站点、管理员凭据、分组、代理等保存在 `data/web-settings.json`
 - **代理支持**：全局代理、每账号代理、代理池
+- **API Key 账号导入**：一行一个上游 key + 共用 base_url，批量导入为 sub2api `apikey` 账号
+- **模型映射**：按 `请求模型=上游模型` 写入账号，控制转发到上游时使用的模型名
+- **浅色 / 深色主题**：右上角一键切换，选择会记住
 
 ---
 
@@ -111,11 +114,55 @@ user2@example.com----password456----JBSWY3DPEHPK3PXP----http://user:pass@1.2.3.4
 - 自动使用保存的密码和 2FA，无需重新粘贴
 
 ### 5. 401 巡检
-
 - **扫描并重登 401 账号**：扫描 sub2api 中 401 的 OpenAI OAuth 账号，从账号库匹配邮箱后重登并更新
 - **定期扫描**：按分钟周期自动执行扫描
 
 账号库中没有凭据的账号会显示在 `missing` 列表，需要先导入一次。
+
+### 6. 模型映射
+
+在控制台「账号导入」标签的「模型映射」框里每行填一条 `请求模型=上游模型`，例如：
+
+```text
+gpt-5.5=gpt-5.1-codex
+gpt-5.5-codex=gpt-5.1-codex
+```
+
+导入时会写入账号的 `credentials.model_mapping`：左边是客户端请求的模型名，右边是实际发往上游的模型名。留空表示不设置映射（sub2api 按透传处理）。
+
+### 7. API Key 账号导入
+
+控制台顶部有两个标签页：**账号导入**（邮箱/密码/2FA）和 **API Key**（上游中转 key）。「API Key」标签用于把一行一个的上游 API Key 导入成 sub2api 的 `apikey` 账号：
+
+- **每行一个 key**，所有 key 共用一个 `base_url`
+- **供应商预设**：点「HuggingFace」一键填好 base_url、平台、前缀和默认模型映射，可再手动微调
+- **余额查询**：对 HuggingFace key 调 `GET /api/settings/billing/credits` 逐个查余额
+- 每个 key 生成一个账号，凭据写入 `credentials.base_url` + `credentials.api_key`
+- 账号名称按 `前缀-序号` 生成（如 `relay-1`、`relay-2`）；前缀留空时取 `base_url` 的主机名
+- 平台可选 `openai` / `anthropic` / `gemini` / `grok`
+- 空行与 `#` 开头的行忽略；重复的 key 自动去重
+- 同样支持模型映射，写入每个账号的 `credentials.model_mapping`
+
+命令行等价参数：
+
+```bash
+python poolpilot.py --site http://127.0.0.1:8080 --admin-key admin-xxx \
+  --api-key-base-url https://relay.example.com/v1 \
+  --api-key-platform openai --api-key-prefix relay \
+  --group-id 4 --api-key-file keys.txt
+```
+
+`--api-key-file` 每行一个 key；也可以改用 `--api-key-text 'sk-a\nsk-b'` 直接给出。不填 `--site` 时会写出 `sub2api-data` 格式的导入 JSON 而不直接入库。
+
+**HuggingFace 预设**填写的默认模型映射（base_url 为 `https://router.huggingface.co/v1`）：
+
+```text
+deepseek-v4-pro=deepseek-ai/DeepSeek-V4-Pro
+deepseek-v4.1-flash=deepseek-ai/DeepSeek-V4.1-Flash:inference-net
+deepseek-v4.1-flash-1017=deepseek-ai/DeepSeek-V4.1-Flash-1017:particle-ai
+kimi-k3=moonshotai/Kimi-K3
+kimi-k3.1-pro=moonshotai/Kimi-K3.1-Pro
+```
 
 ---
 

@@ -161,6 +161,29 @@ def parse_account_line(raw: str, line_no: int = 0) -> AccountLine:
     return account
 
 
+def parse_model_mapping(text: str) -> dict[str, str]:
+    """解析 `请求模型=上游模型` 列表，返回 sub2api 的 credentials.model_mapping。
+
+    每行一条，支持 `=` 或 `:` 分隔；空行与 `#` 开头的注释会被忽略。
+    写入 sub2api 后作用于导入的 OpenAI OAuth 账号：客户端请求左边的模型名，
+    转发到上游时替换成右边的模型名。
+    """
+    mapping: dict[str, str] = {}
+    for index, raw in enumerate(str(text or "").splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        separator = "=" if "=" in line else (":" if ":" in line else "")
+        if not separator:
+            raise ValueError(f"第 {index} 行缺少分隔符（应为 请求模型=上游模型）：{line}")
+        source, _, target = line.partition(separator)
+        source, target = source.strip(), target.strip()
+        if not source or not target:
+            raise ValueError(f"第 {index} 行映射不完整（应为 请求模型=上游模型）：{line}")
+        mapping[source] = target
+    return mapping
+
+
 def parse_account_file(path: str) -> tuple[list[AccountLine], list[str]]:
     text = Path(path).read_text(encoding="utf-8-sig")
     lines = [line.strip() for line in text.splitlines()]
@@ -734,6 +757,12 @@ class Sub2APIAdmin:
     def delete_account(self, account_id: int) -> None:
         self._request("DELETE", f"/api/v1/admin/accounts/{account_id}")
 
+    def import_api_key_accounts(self, payloads: list[dict[str, Any]]) -> dict[str, Any]:
+        """批量导入 apikey 账号（type=apikey，凭据为 base_url + api_key）。"""
+        if not payloads:
+            return {"total": 0, "success": 0, "failed": 0, "results": []}
+        return self.create_batch(payloads)
+
 
 def is_401_account(account: dict[str, Any]) -> bool:
     error = str(account.get("error_message") or "").lower()
@@ -845,6 +874,185 @@ def print_summary(results: list[AccountResult]) -> None:
     print("=" * 72)
 
 
+def parse_api_key_lines(text: str) -> tuple[list[str], list[str]]:
+    """解析一行一个 API Key 的输入，返回 (keys, errors)。
+
+    忽略空行与 `#` 注释；去掉可能的 `Bearer ` 前缀与首尾引号。
+    支持每行附带一个可选名称（用 `----` 或 `|` 分隔）：key----名称。
+    """
+    keys: list[str] = []
+    errors: list[str] = []
+    seen: set[str] = set()
+    for index, raw in enumerate(str(text or "").splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [item.strip() for item in FIELD_SPLIT_RE.split(line)]
+        key = parts[0].strip().strip('"').strip("'")
+        if key.lower().startswith("bearer "):
+            key = key[7:].strip()
+        if not key:
+            errors.append(f"第 {index} 行：缺少 API Key")
+            continue
+        if key in seen:
+            errors.append(f"第 {index} 行：重复 API Key，已跳过")
+            continue
+        seen.add(key)
+        keys.append(key)
+    return keys, errors
+
+
+def build_api_key_accounts(
+    keys: list[str],
+    base_url: str,
+    platform: str = "openai",
+    name_prefix: str = "",
+    group_ids: list[int] | None = None,
+    model_mapping: dict[str, str] | None = None,
+    priority: int = 1,
+    concurrency: int = 10,
+) -> list[dict[str, Any]]:
+    """把 API Key 列表构建成 sub2api 的 apikey 账号 payload。
+
+    sub2api 的 apikey 账号凭据是 {base_url, api_key[, model_mapping]}，
+    platform 决定上游协议族（openai / anthropic / gemini / grok ...）。
+    """
+    host = urlparse(base_url).hostname or "relay"
+    prefix = re.sub(r"[^A-Za-z0-9._-]+", "-", str(name_prefix or "").strip()).strip("-") or host
+    mapping = dict(model_mapping or {})
+    payloads: list[dict[str, Any]] = []
+    for index, key in enumerate(keys, start=1):
+        credentials: dict[str, Any] = {"base_url": base_url, "api_key": key}
+        if mapping:
+            credentials["model_mapping"] = dict(mapping)
+        payload: dict[str, Any] = {
+            "name": f"{prefix}-{index}",
+            "notes": f"poolpilot apikey import {now_iso()}",
+            "platform": platform,
+            "type": "apikey",
+            "credentials": credentials,
+            "extra": {"import_source": "poolpilot", "last_refresh": now_iso()},
+            "concurrency": concurrency,
+            "priority": priority,
+            "auto_pause_on_expired": True,
+            "confirm_mixed_channel_risk": True,
+        }
+        if group_ids:
+            payload["group_ids"] = group_ids
+        payloads.append(payload)
+    return payloads
+
+
+HUGGINGFACE_CREDITS_URL = "https://huggingface.co/api/settings/billing/credits"
+
+
+def query_huggingface_credit(key: str, proxy: str = "", timeout: int = 20) -> dict[str, Any]:
+    """查询单个 HuggingFace API Key 的余额。
+
+    GET https://huggingface.co/api/settings/billing/credits
+    Authorization: Bearer hf_xxx
+    """
+    token = str(key or "").strip()
+    result: dict[str, Any] = {"key": token, "ok": False, "error": ""}
+    proxies = {"http": proxy, "https": proxy} if proxy else None
+    try:
+        response = requests.get(
+            HUGGINGFACE_CREDITS_URL,
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            timeout=timeout,
+            proxies=proxies,
+        )
+    except requests.RequestException as exc:
+        result["error"] = f"请求失败：{exc}"
+        return result
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if response.status_code >= 400:
+        message = ""
+        if isinstance(body, dict):
+            message = str(body.get("error") or body.get("message") or "")
+        if response.status_code == 401:
+            message = message or "密钥无效或已过期"
+        result["error"] = f"HTTP {response.status_code}: {message or response.text[:160]}"
+        return result
+    result["ok"] = True
+    if isinstance(body, dict):
+        # 兼容不同的字段命名，尽量把额度信息透传出去。
+        for field in ("credits", "credit", "balance", "amount", "total", "remaining", "currency"):
+            if field in body:
+                result[field] = body[field]
+        result["raw"] = body
+    else:
+        result["raw"] = body
+    return result
+
+
+def import_api_key_accounts_cli(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
+    """命令行入口：把一行一个 API Key 导入为 sub2api 的 apikey 账号。"""
+    site = args.site or cfg.get("site") or ""
+    admin_key = args.admin_key or cfg.get("admin_key") or os.environ.get("SUB2API_ADMIN_KEY", "")
+    admin_email = getattr(args, "admin_email", "") or cfg.get("admin_email", "")
+    admin_password = getattr(args, "admin_password", "") or cfg.get("admin_password", "")
+    base_url = (args.api_key_base_url or cfg.get("api_key_base_url", "")).strip()
+    if not base_url:
+        print("缺少 --api-key-base-url（API Key 账号共用的 base_url）", file=sys.stderr)
+        return 2
+
+    raw = args.api_key_text or ""
+    if not raw and args.api_key_file:
+        raw = Path(args.api_key_file).read_text(encoding="utf-8-sig")
+    keys, errors = parse_api_key_lines(raw)
+    for error in errors:
+        print(f"[输入警告] {error}", file=sys.stderr)
+    if not keys:
+        print("没有可导入的 API Key。", file=sys.stderr)
+        return 2
+
+    group_ids: list[int] = []
+    raw_group = args.group_id or (",".join(str(x) for x in cfg.get("group_ids", [])) if cfg.get("group_ids") else "")
+    if raw_group:
+        group_ids = [int(x.strip()) for x in str(raw_group).split(",") if str(x).strip()]
+    model_mapping = parse_model_mapping(getattr(args, "model_mapping", "") or cfg.get("model_mapping", ""))
+
+    payloads = build_api_key_accounts(
+        keys,
+        base_url,
+        platform=args.api_key_platform or cfg.get("api_key_platform", "openai"),
+        name_prefix=args.api_key_prefix or cfg.get("api_key_prefix", ""),
+        group_ids=group_ids,
+        model_mapping=model_mapping,
+        priority=int(getattr(args, "priority", None) or cfg.get("priority", 1) or 1),
+        concurrency=int(getattr(args, "account_concurrency", None) or cfg.get("account_concurrency", 10) or 10),
+    )
+
+    if not site or not (admin_key or (admin_email and admin_password)):
+        out = Path(args.json_out or f"sub2api-apikey-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json")
+        out.write_text(
+            json.dumps({"type": "sub2api-data", "version": 1, "exported_at": now_iso(), "proxies": [], "accounts": payloads}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        print(f"未提供 site/admin-key，已写出导入 JSON: {out} ({len(payloads)} 个账号)")
+        return 0
+
+    admin = Sub2APIAdmin(site, admin_key, admin_email, admin_password)
+    if not group_ids:
+        group_ids = resolve_group_ids(admin, group_ids, args.group_name or cfg.get("group_name", ""))
+        for payload in payloads:
+            payload["group_ids"] = group_ids
+    response = admin.import_api_key_accounts(payloads)
+    success = int(response.get("success") or 0)
+    failed = int(response.get("failed") or 0)
+    print(f"sub2api: {site}")
+    print(f"目标分组: {group_ids}")
+    print(f"导入 API Key 账号：成功 {success}，失败 {failed}")
+    for item in response.get("results") or []:
+        if not item.get("success"):
+            print(f"  ✗ {item.get('name')}: {item.get('error')}", file=sys.stderr)
+    return 0 if failed == 0 else 1
+
+
 def run_batch(args: argparse.Namespace, cfg: dict[str, Any], accounts: list[AccountLine]) -> list[AccountResult]:
     site = args.site or cfg.get("site") or ""
     admin_key = args.admin_key or cfg.get("admin_key") or os.environ.get("SUB2API_ADMIN_KEY", "")
@@ -873,6 +1081,7 @@ def run_batch(args: argparse.Namespace, cfg: dict[str, Any], accounts: list[Acco
     only_existing = bool(getattr(args, "only_existing", False) or cfg.get("only_existing", False))
     vault_path = getattr(args, "vault_path", "") or cfg.get("vault_path") or default_vault_path()
     vault_enabled = not bool(getattr(args, "no_vault", False)) and not os.environ.get("POOLPILOT_NO_VAULT")
+    model_mapping = parse_model_mapping(getattr(args, "model_mapping", "") or cfg.get("model_mapping", ""))
 
     admin: Sub2APIAdmin | None = None
     existing: dict[str, dict[str, Any]] = {}
@@ -927,6 +1136,11 @@ def run_batch(args: argparse.Namespace, cfg: dict[str, Any], accounts: list[Acco
             result.payload["rate_multiplier"] = float(rate_multiplier)
         if group_ids:
             result.payload["group_ids"] = group_ids
+        if model_mapping:
+            # sub2api 的模型映射存在账号 credentials.model_mapping，
+            # 左键=客户端请求的模型，右键=实际发往上游的模型。
+            credentials = result.payload.setdefault("credentials", {})
+            credentials["model_mapping"] = dict(model_mapping)
         if result.workspace:
             extra = result.payload.setdefault("extra", {})
             extra["workspace_id"] = str(result.workspace.get("id") or "")
@@ -1165,6 +1379,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--rate-multiplier", type=float, default=None, help="sub2api 账号倍率（默认由服务端决定）")
     parser.add_argument("--account-concurrency", type=int, default=None, help="sub2api 账号并发数（默认 10）")
     parser.add_argument("--name-template", default="", help="账号名称模板，默认 {email}")
+    parser.add_argument("--model-mapping", default="", help="模型映射，每行一条 请求模型=上游模型（如 gpt-5.5=gpt-5.1-codex）")
+    parser.add_argument("--api-key-file", default="", help="API Key 账号文件，每行一个 key（与 --file 二选一）")
+    parser.add_argument("--api-key-text", default="", help="直接给出 API Key 文本，每行一个 key")
+    parser.add_argument("--api-key-base-url", default="", help="API Key 账号共用的 base_url，如 https://relay.example.com/v1")
+    parser.add_argument("--api-key-platform", default="openai", help="API Key 账号平台（openai/anthropic/gemini/grok，默认 openai）")
+    parser.add_argument("--api-key-prefix", default="", help="API Key 账号名称前缀（默认取 base_url 主机名）")
     parser.add_argument("--json-out", default="", help="写出 sub2api-data 导入 JSON 的路径")
     parser.add_argument("--report-out", default="", help="写出 JSON 报告的路径")
     parser.add_argument("--no-import", action="store_true", help="只生成 JSON，不直接写入 sub2api")
@@ -1191,6 +1411,9 @@ def main(argv: list[str] | None = None) -> int:
 
     vault_path = args.vault_path or cfg.get("vault_path") or default_vault_path()
     args.vault_path = vault_path
+
+    if args.api_key_file or args.api_key_text:
+        return import_api_key_accounts_cli(args, cfg)
 
     if args.scan_401:
         site = args.site or cfg.get("site") or ""

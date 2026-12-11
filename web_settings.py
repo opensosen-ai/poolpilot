@@ -81,8 +81,7 @@ def load_draft(cfg: dict[str, Any]) -> str:
             return ""
 
 
-def save_draft(cfg: dict[str, Any], text: str) -> None:
-    file = draft_path(cfg)
+def _write_private(file: Path, text: str) -> None:
     with _LOCK:
         file.parent.mkdir(parents=True, exist_ok=True)
         tmp = file.with_suffix(file.suffix + ".tmp")
@@ -96,6 +95,29 @@ def save_draft(cfg: dict[str, Any], text: str) -> None:
             file.chmod(0o600)
         except Exception:
             pass
+
+
+def save_draft(cfg: dict[str, Any], text: str) -> None:
+    _write_private(draft_path(cfg), text)
+
+
+def api_key_draft_path(cfg: dict[str, Any]) -> Path:
+    return settings_path(cfg).parent / "apikeys-draft.txt"
+
+
+def load_api_key_draft(cfg: dict[str, Any]) -> str:
+    file = api_key_draft_path(cfg)
+    with _LOCK:
+        if not file.exists():
+            return ""
+        try:
+            return file.read_text(encoding="utf-8")
+        except Exception:
+            return ""
+
+
+def save_api_key_draft(cfg: dict[str, Any], text: str) -> None:
+    _write_private(api_key_draft_path(cfg), str(text or ""))
 
 
 def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -118,4 +140,9 @@ def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:
         "group_name": cfg.get("group_name", ""),
         "proxy": cfg.get("proxy", ""),
         "concurrency": cfg.get("concurrency", 1),
+        "model_mapping": cfg.get("model_mapping", ""),
+        "api_key_base_url": cfg.get("api_key_base_url", ""),
+        "api_key_platform": cfg.get("api_key_platform", "openai"),
+        "api_key_group_id": cfg.get("api_key_group_id", ""),
+        "api_key_prefix": cfg.get("api_key_prefix", ""),
     }

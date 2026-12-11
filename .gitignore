@@ -10,3 +10,5 @@ __pycache__/
 
 web-settings.json
 webui*.log
+
+data/

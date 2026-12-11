@@ -36,113 +36,329 @@ INDEX_HTML = r"""<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PoolPilot 控制台</title>
 <style>
-  :root { color-scheme: dark; --bg:#0b1020; --card:#121a2e; --line:#24304d; --text:#e7ecf7; --muted:#93a4c4; --accent:#4f8cff; --ok:#36d399; --bad:#ff6b6b; }
+  :root, :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg:#0a0f1e; --glow:#16234c;
+    --card:#111a2e; --field:#0c1526; --panel:#0d1729;
+    --line:#22304f; --line-soft:#1b2740;
+    --text:#e8edf8; --muted:#8b9bbd; --faint:#5f6d8c;
+    --accent:#4f8cff; --accent2:#7b61ff;
+    --ok:#36d399; --bad:#ff6b6b; --warn:#f6c453;
+    --shadow:0 14px 34px rgba(0,0,0,.36);
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg:#f3f6fc; --glow:#e4ebfb;
+    --card:#ffffff; --field:#f7f9fd; --panel:#f8fafd;
+    --line:#e3e9f3; --line-soft:#eef2f9;
+    --text:#141b2d; --muted:#5f6c86; --faint:#98a4bb;
+    --accent:#3b76f6; --accent2:#6d4ff0;
+    --ok:#0f9d63; --bad:#dd4a4a; --warn:#b0761c;
+    --shadow:0 10px 26px rgba(23,38,74,.09);
+  }
   * { box-sizing: border-box; }
-  body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: radial-gradient(circle at top, #162247 0, var(--bg) 45%); color:var(--text); }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 18px 60px; }
-  h1 { font-size: 22px; margin: 0 0 6px; }
-  .sub { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
-  .grid { display:grid; grid-template-columns: 1.2fr .8fr; gap: 18px; }
-  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
-  .card { background: rgba(18,26,46,.9); border:1px solid var(--line); border-radius: 14px; padding: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
-  label { display:block; font-size:12px; color:var(--muted); margin: 12px 0 6px; }
-  input, textarea, select { width:100%; background:#0c1426; color:var(--text); border:1px solid var(--line); border-radius:9px; padding:10px 11px; font: inherit; }
-  textarea { min-height: 280px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.55; }
-  .row { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  button { margin-top: 16px; width:100%; padding: 12px 16px; border:0; border-radius:10px; background: linear-gradient(135deg,#4f8cff,#7b61ff); color:white; font-weight: 700; font-size: 14px; cursor:pointer; }
-  button:disabled { opacity:.55; cursor:not-allowed; }
-  .hint { color:var(--muted); font-size:12px; margin-top:10px; line-height:1.6; }
-  .status { font-size:13px; color:var(--muted); margin: 8px 0 12px; }
-  .summary { display:flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-  .pill { padding: 6px 10px; border-radius: 999px; background:#0c1426; border:1px solid var(--line); font-size:12px; }
-  .pill.ok { color: var(--ok); }
-  .pill.bad { color: var(--bad); }
-  table { width:100%; border-collapse: collapse; font-size: 12.5px; }
-  th, td { text-align:left; padding: 8px 8px; border-bottom:1px solid var(--line); vertical-align: top; }
-  th { color:var(--muted); font-weight:600; }
+  body {
+    margin:0; font-size:14px; line-height:1.5; color:var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    background-image: radial-gradient(1200px 540px at 50% -12%, var(--glow), transparent 70%);
+    background-attachment: fixed;
+    transition: background-color .25s ease, color .25s ease;
+  }
+  .app { max-width: 1240px; margin: 0 auto; padding: 22px 20px 72px; }
+
+  /* ---------- topbar ---------- */
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:20px; }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .logo {
+    width:40px; height:40px; border-radius:12px; display:grid; place-items:center;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color:#fff; font-weight:800; font-size:19px;
+    box-shadow: 0 6px 18px rgba(79,140,255,.34);
+  }
+  .brand h1 { font-size:18px; margin:0; font-weight:700; letter-spacing:.2px; }
+  .brand .tagline { font-size:12px; color:var(--muted); margin-top:2px; }
+
+  /* ---------- tabs ---------- */
+  .tabs { display:inline-flex; gap:4px; padding:4px; margin-bottom:18px; background:var(--card); border:1px solid var(--line); border-radius:13px; }
+  .tab {
+    border:0; background:transparent; color:var(--muted); font:inherit; font-weight:600;
+    font-size:13.5px; padding:9px 22px; border-radius:9px; cursor:pointer;
+    transition: background .18s ease, color .18s ease;
+  }
+  .tab:hover { color:var(--text); }
+  .tab.active { background: linear-gradient(135deg, var(--accent), var(--accent2)); color:#fff; box-shadow: 0 4px 14px rgba(79,140,255,.28); }
+
+  /* ---------- cards ---------- */
+  .card { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:18px; box-shadow:var(--shadow); transition: background-color .25s ease, border-color .25s ease; }
+  .card + .card { margin-top:16px; }
+  .card-title { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13.5px; font-weight:700; margin:0 0 14px; }
+  .card-title .count { color:var(--muted); font-weight:500; font-size:12px; }
+  .section-label { display:flex; align-items:center; gap:8px; font-size:11px; font-weight:700; letter-spacing:.9px; text-transform:uppercase; color:var(--faint); margin:0 0 12px; }
+  .section-label::after { content:""; flex:1; height:1px; background:var(--line-soft); }
+
+  .grid { display:grid; grid-template-columns: 1.15fr .85fr; gap:16px; align-items:start; }
+  @media (max-width: 940px) { .grid { grid-template-columns: 1fr; } }
+  .stack { display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-top:16px; align-items:start; }
+  @media (max-width: 940px) { .stack { grid-template-columns: 1fr; } }
+  .scroll-y { max-height: 330px; overflow-y: auto; }
+
+  /* ---------- form ---------- */
+  label { display:block; font-size:12px; color:var(--muted); margin: 14px 0 6px; font-weight:500; }
+  label:first-child { margin-top:0; }
+  input, textarea, select {
+    width:100%; background:var(--field); color:var(--text);
+    border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:inherit; font-size:13.5px;
+    transition: border-color .15s ease, box-shadow .15s ease, background-color .25s ease;
+  }
+  input:focus, textarea:focus, select:focus { outline:0; border-color:var(--accent); box-shadow:0 0 0 3px rgba(79,140,255,.16); }
+  input::placeholder, textarea::placeholder { color:var(--faint); }
+  textarea { min-height: 240px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size:13px; line-height:1.6; }
+  textarea.tall { min-height: 420px; }
+  textarea.short { min-height: 104px; }
+  .row { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+
+  /* ---------- buttons ---------- */
+  button { font:inherit; cursor:pointer; }
+  .btn {
+    display:inline-flex; align-items:center; justify-content:center; gap:7px;
+    width:100%; margin-top:16px; padding:12px 16px; border:0; border-radius:11px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color:#fff; font-weight:700; font-size:14px;
+    transition: filter .15s ease, transform .05s ease, opacity .15s ease;
+  }
+  .btn:hover:not(:disabled) { filter:brightness(1.07); }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity:.5; cursor:not-allowed; }
+  .btn.ghost { background:var(--field); color:var(--text); border:1px solid var(--line); font-weight:600; }
+  .btn.ok { background: linear-gradient(135deg,#2d7d5f,#36b37e); }
+  .btn-sm { width:auto; margin:0; padding:7px 13px; font-size:12.5px; border-radius:9px; }
+  .icon-btn {
+    width:38px; height:38px; display:grid; place-items:center; padding:0;
+    background:var(--card); border:1px solid var(--line); border-radius:11px;
+    color:var(--muted); font-size:16px; transition: color .15s, border-color .15s, background-color .25s;
+  }
+  .icon-btn:hover { color:var(--text); border-color:var(--accent); }
+
+  /* ---------- misc ---------- */
+  .hint { color:var(--muted); font-size:12px; margin-top:10px; line-height:1.65; }
+  .status { font-size:13px; color:var(--muted); margin: 0 0 12px; }
+  .summary { display:flex; gap:8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .pill { padding:6px 12px; border-radius:999px; background:var(--field); border:1px solid var(--line); font-size:12px; font-weight:600; }
+  .pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+  .pill.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); }
   .ok { color: var(--ok); }
   .bad { color: var(--bad); }
-  .skip { color: #f6c453; }
-  pre { background:#0c1426; border:1px solid var(--line); border-radius:10px; padding:12px; overflow:auto; font-size:12px; }
+  .skip { color: var(--warn); }
+
+  table { width:100%; border-collapse: collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line-soft); vertical-align: top; }
+  th { color:var(--faint); font-weight:600; font-size:11px; letter-spacing:.5px; text-transform:uppercase; }
+  tbody tr:last-child td { border-bottom:0; }
+  tbody tr:hover td { background: var(--panel); }
+
+  pre { background:var(--field); border:1px solid var(--line); border-radius:11px; padding:14px; overflow:auto; font-size:12.5px; margin:0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; line-height:1.65; }
+
+  /* ---------- multi-select ---------- */
   .multi-select { position:relative; flex:1; }
-  .multi-trigger { width:100%; margin-top:0; padding:10px 11px; text-align:left; background:#0c1426; border:1px solid var(--line); color:var(--text); border-radius:9px; font-weight:500; }
-  .multi-panel { position:absolute; z-index:20; left:0; right:0; top:calc(100% + 5px); background:#0c1426; border:1px solid var(--line); border-radius:10px; max-height:240px; overflow:auto; padding:6px; box-shadow:0 14px 30px rgba(0,0,0,.35); }
-  .multi-option { display:flex; align-items:center; gap:9px; padding:8px; border-radius:7px; color:var(--text); font-size:13px; cursor:pointer; }
-  .multi-option:hover { background:#16203a; }
-  .multi-option input { width:auto; accent-color:#4f8cff; }
-  .multi-hint { color:var(--muted); font-size:11px; margin-top:5px; }
+  .multi-trigger { width:100%; margin-top:0; padding:10px 12px; text-align:left; background:var(--field); border:1px solid var(--line); color:var(--text); border-radius:10px; font-weight:500; font-size:13.5px; }
+  .multi-trigger:hover { border-color:var(--accent); }
+  .multi-panel { position:absolute; z-index:20; left:0; right:0; top:calc(100% + 6px); background:var(--card); border:1px solid var(--line); border-radius:11px; max-height:250px; overflow:auto; padding:6px; box-shadow:var(--shadow); }
+  .multi-option { display:flex; align-items:center; gap:9px; padding:9px; border-radius:8px; color:var(--text); font-size:13px; cursor:pointer; }
+  .multi-option:hover { background:var(--panel); }
+  .multi-option input { width:auto; accent-color:var(--accent); }
+  .multi-hint { color:var(--faint); font-size:11px; margin-top:6px; }
+
+  /* ---------- checkbox rows ---------- */
+  .check { display:flex; align-items:center; gap:9px; margin-top:10px; font-size:13px; color:var(--text); cursor:pointer; }
+  .check input { width:auto; accent-color:var(--accent); }
+  .check span { color:var(--text); }
+
+  /* ---------- misc states ---------- */
+  .empty { color:var(--faint); font-size:13px; padding:16px; text-align:center; border:1px dashed var(--line); border-radius:11px; }
+  .field-inline { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .field-inline > div { flex:1; min-width:150px; }
+  .field-inline label { margin-top:0; }
+  .field-inline .btn { width:auto; margin-top:0; padding:11px 22px; }
+  .field-inline .check { margin:0; }
+  .field-inline .num { width:78px; }
+  .field-inline .unit { color:var(--muted); font-size:13px; }
+
+  /* ---------- provider presets ---------- */
+  .preset-row { display:flex; gap:8px; flex-wrap:wrap; }
+  .preset {
+    width:auto; margin:0; padding:8px 14px; border-radius:10px;
+    background:var(--field); border:1px solid var(--line); color:var(--text);
+    font:inherit; font-size:12.5px; font-weight:600;
+    transition: border-color .15s, background-color .15s, color .15s;
+  }
+  .preset:hover { border-color:var(--accent); color:var(--accent); }
+  .preset.active { background: linear-gradient(135deg, var(--accent), var(--accent2)); border-color:transparent; color:#fff; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>PoolPilot 控制台</h1>
-  <div class="sub">邮箱----密码----2FA 批量转换 OpenAI OAuth 并写入 sub2api 号池</div>
-  <div class="grid">
-    <div class="card">
-      <label>账号列表（每行：邮箱----密码----2FA密钥[----代理]）</label>
-      <textarea id="accounts" spellcheck="false" autocomplete="off"></textarea>
-      <div class="hint">每行一个账号，格式：邮箱----密码----2FA长期密钥。2FA 不是 6 位动态码；密码含连续 4 个短横线时请用 | 分隔。输入内容会持久化到服务器本地；导入成功的行会自动从输入框移除，失败的行保留以便重试。</div>
-    </div>
-    <div class="card">
-      <label>sub2api 地址</label>
-      <input id="site" placeholder="http://127.0.0.1:8080">
-      <label>管理员 API Key（x-api-key，可留空）</label>
-      <input id="admin_key" type="password" autocomplete="new-password" placeholder="admin-...">
-      <div class="row">
-        <div><label>管理员邮箱（无 API Key 时使用）</label><input id="admin_email" autocomplete="off" placeholder="admin@example.com"></div>
-        <div><label>管理员密码</label><input id="admin_password" type="password" autocomplete="new-password" placeholder="留空沿用已保存密码"></div>
+<div class="app">
+  <div class="topbar">
+    <div class="brand">
+      <div class="logo">P</div>
+      <div>
+        <h1>PoolPilot 控制台</h1>
+        <div class="tagline">ChatGPT 账号批量接入 sub2api 号池</div>
       </div>
-      <div class="row">
-        <div>
-          <label>导入分组</label>
-          <div style="display:flex;gap:8px;align-items:center">
-            <div class="multi-select" id="group_multiselect">
-              <button id="group_trigger" type="button" class="multi-trigger">请选择分组</button>
-              <div id="group_panel" class="multi-panel" hidden>
-                <div id="group_options"></div>
-              </div>
-            </div>
-            <button id="load_groups" type="button" style="width:auto;margin-top:0;padding:9px 10px;white-space:nowrap">获取分组</button>
-          </div>
-          <div class="multi-hint">下拉多选，最多同时选择 2 个分组</div>
+    </div>
+    <button id="theme_toggle" class="icon-btn" type="button" title="切换浅色 / 深色">🌙</button>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-tab="import" type="button" role="tab">账号导入</button>
+    <button class="tab" data-tab="keys" type="button" role="tab">API Key</button>
+  </div>
+
+  <!-- ============ 模式一：账号导入 ============ -->
+  <section id="panel-import" class="tab-panel">
+    <div class="grid">
+      <div class="card">
+        <div class="card-title">账号列表 <span class="count">每行：邮箱----密码----2FA密钥[----代理]</span></div>
+        <textarea id="accounts" class="tall" spellcheck="false" autocomplete="off"></textarea>
+        <div class="hint">2FA 填长期密钥（base32），不是 6 位动态码；密码含连续 4 个短横线时请用 <code>|</code> 分隔。内容会持久化到服务器本地，导入成功的行自动移除，失败的行保留以便重试。</div>
+      </div>
+      <div class="card">
+        <div class="section-label">sub2api 连接</div>
+        <label>站点地址</label>
+        <input id="site" placeholder="http://127.0.0.1:8080">
+        <label>管理员 API Key（x-api-key，可留空）</label>
+        <input id="admin_key" type="password" autocomplete="new-password" placeholder="admin-...">
+        <div class="row">
+          <div><label>管理员邮箱（无 API Key 时使用）</label><input id="admin_email" autocomplete="off" placeholder="admin@example.com"></div>
+          <div><label>管理员密码</label><input id="admin_password" type="password" autocomplete="new-password" placeholder="留空沿用已保存密码"></div>
         </div>
-        <div><label>并发</label><input id="concurrency" type="number" min="1" max="10" value="2"></div>
+
+        <div class="section-label" style="margin-top:20px">导入设置</div>
+        <div class="row">
+          <div>
+            <label>导入分组</label>
+            <div style="display:flex;gap:8px;align-items:center">
+              <div class="multi-select" id="group_multiselect">
+                <button id="group_trigger" type="button" class="multi-trigger">请选择分组</button>
+                <div id="group_panel" class="multi-panel" hidden>
+                  <div id="group_options"></div>
+                </div>
+              </div>
+              <button id="load_groups" type="button" class="btn ghost btn-sm">获取分组</button>
+            </div>
+            <div class="multi-hint">下拉多选，最多同时选择 2 个分组</div>
+          </div>
+          <div><label>并发</label><input id="concurrency" type="number" min="1" max="10" value="2"></div>
+        </div>
+        <label>全局代理（可选）</label>
+        <input id="proxy" placeholder="http://user:pass@host:port">
+        <label>模型映射（可选，每行一条：请求模型=上游模型）</label>
+        <textarea id="model_mapping" class="short" spellcheck="false" autocomplete="off" placeholder="gpt-5.5=gpt-5.1-codex&#10;gpt-5.5-codex=gpt-5.1-codex"></textarea>
+        <div class="hint">写入导入账号的 <code>credentials.model_mapping</code>：左边是客户端请求的模型名，右边是实际发往上游的模型名。</div>
+
+        <label class="check"><input id="update_existing" type="checkbox"> <span>已存在同邮箱时更新原账号</span></label>
+        <label class="check"><input id="all_workspaces" type="checkbox"> <span>Team 账号导入所有空间</span></label>
+        <label class="check"><input id="skip_personal" type="checkbox"> <span>只导入空间账号（跳过个人空间）</span></label>
+
+        <button id="save_settings" type="button" class="btn ok">保存配置到本地</button>
+        <button id="start" class="btn">开始导入</button>
+        <div class="hint">配置保存到服务器本地 <code>data/web-settings.json</code>，下次打开自动恢复；管理员密码不会回显到页面。</div>
       </div>
-      <label>全局代理（可选）</label>
-      <input id="proxy" placeholder="http://user:pass@host:port">
-      <label style="display:flex;align-items:center;gap:8px;margin-top:12px">
-        <input id="update_existing" type="checkbox" style="width:auto"> 已存在同邮箱时更新原账号
-      </label>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:8px">
-        <input id="all_workspaces" type="checkbox" style="width:auto"> Team 账号导入所有空间
-      </label>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:8px">
-        <input id="skip_personal" type="checkbox" style="width:auto"> 只导入空间账号（跳过个人空间）
-      </label>
-      <button id="save_settings" type="button" style="background:linear-gradient(135deg,#2d7d5f,#36b37e);margin-top:10px">保存配置到本地</button>
-      <button id="start">开始导入</button>
-      <div class="hint">站点、密钥、分组等配置会保存到服务器本地 `data/web-settings.json`；下次打开自动恢复。管理员密码不会回显到页面。</div>
     </div>
-  </div>
-  <div class="card" style="margin-top:18px">
-    <div class="status" id="status">等待任务…</div>
-    <div class="summary" id="summary"></div>
-    <div id="results"></div>
-  </div>
-  <div class="card" style="margin-top:18px">
-    <div class="status">已登录账号（本地账号库，勾选后一键重新登录）</div>
-    <div id="vault"></div>
-    <button id="relogin" style="margin-top:12px">重新登录选中账号</button>
-  </div>
-  <div class="card" style="margin-top:18px">
-    <div class="status">sub2api 当前 OpenAI OAuth 账号 <button id="refresh_accounts" type="button" style="width:auto;margin-top:0;padding:6px 10px;float:right">刷新列表</button></div>
-    <div id="accounts"></div>
-    <div class="status" id="scan_status" style="margin-top:14px">401 扫描：未运行</div>
-    <button id="scan401">扫描并重登 401 账号</button>
-    <label style="display:flex;align-items:center;gap:8px;margin-top:12px">
-      <input id="auto_scan" type="checkbox" style="width:auto"> 定期扫描，每
-      <input id="scan_interval" type="number" min="1" max="1440" value="10" style="width:70px"> 分钟
-    </label>
+
+    <div class="card">
+      <div class="card-title">导入结果 <span class="count" id="status">等待任务…</span></div>
+      <div class="summary" id="summary"></div>
+      <div id="results"><div class="empty">尚未运行导入任务</div></div>
+    </div>
+  </section>
+
+  <!-- ============ 模式二：API Key 账号导入 ============ -->
+  <section id="panel-keys" class="tab-panel" hidden>
+    <div class="grid">
+      <div class="card">
+        <div class="card-title">API Key 账号 <span class="count">每行一个 key，共用一个 base_url</span></div>
+        <textarea id="api_key_text" class="tall" spellcheck="false" autocomplete="off" placeholder="sk-aaaaaaaa&#10;sk-bbbbbbbb&#10;sk-cccccccc"></textarea>
+        <div class="hint">一行一个 API Key，会为每个 key 生成一个 sub2api <code>apikey</code> 账号，凭据写入 <code>base_url</code> + <code>api_key</code>。空行与 <code>#</code> 开头的行会被忽略；重复的 key 自动去重。</div>
+      </div>
+      <div class="card">
+        <div class="section-label">快速预设</div>
+        <div id="preset_row" class="preset-row"></div>
+        <div class="hint" style="margin-top:8px">点一个预设会一键填好下面的 base_url、平台和模型映射，可再手动微调。</div>
+
+        <div class="section-label" style="margin-top:20px">账号设置</div>
+        <label>base_url（所有 key 共用）</label>
+        <input id="api_key_base_url" placeholder="https://relay.example.com/v1">
+        <div class="row">
+          <div>
+            <label>平台</label>
+            <select id="api_key_platform">
+              <option value="openai">openai</option>
+              <option value="anthropic">anthropic</option>
+              <option value="gemini">gemini</option>
+              <option value="grok">grok</option>
+            </select>
+          </div>
+          <div><label>账号名称前缀</label><input id="api_key_prefix" placeholder="留空用 base_url 主机名"></div>
+        </div>
+        <div class="hint">名称生成规则：<code>前缀-序号</code>，如 <code>relay-1</code>、<code>relay-2</code>。留空前缀时取 base_url 的主机名。</div>
+        <label>模型映射（可选，每行一条：请求模型=上游模型）</label>
+        <textarea id="api_key_model_mapping" class="short" spellcheck="false" autocomplete="off" placeholder="gpt-5.5=gpt-5.1-codex"></textarea>
+
+        <div class="section-label" style="margin-top:20px">导入目标</div>
+        <label>导入分组</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <div class="multi-select" id="api_key_group_multiselect">
+            <button id="api_key_group_trigger" type="button" class="multi-trigger">请选择分组</button>
+            <div id="api_key_group_panel" class="multi-panel" hidden>
+              <div id="api_key_group_options"></div>
+            </div>
+          </div>
+          <button id="load_api_key_groups" type="button" class="btn ghost btn-sm">获取分组</button>
+        </div>
+        <div class="multi-hint">留空则使用站点默认分组（gpt-free / 唯一分组）。</div>
+
+        <button id="import_api_keys" class="btn">导入 API Key 账号</button>
+        <button id="check_balance" type="button" class="btn ghost">查询余额（HuggingFace）</button>
+        <div class="hint">使用页面上填写的站点地址与管理员凭据；站点、平台、分组等会一并保存到本地。</div>
+      </div>
+    </div>
+
+    <div class="card" id="balance_card" hidden>
+      <div class="card-title">余额查询 <span class="count" id="balance_meta"></span></div>
+      <div id="balance_results"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">导入结果 <span class="count" id="api_key_status">等待任务…</span></div>
+      <div class="summary" id="api_key_summary"></div>
+      <div id="api_key_results"><div class="empty">尚未导入 API Key 账号</div></div>
+    </div>
+  </section>
+
+  <!-- ============ 号池管理（两个模式共用） ============ -->
+  <div class="stack">
+    <div class="card">
+      <div class="card-title">本地账号库 <span class="count">勾选后可一键重新登录</span></div>
+      <div id="vault" class="scroll-y"><div class="empty">暂无已保存账号</div></div>
+      <button id="relogin" class="btn ghost" style="margin-top:14px">重新登录选中账号</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title">sub2api 当前 OpenAI OAuth 账号
+        <button id="refresh_accounts" type="button" class="btn ghost btn-sm">刷新列表</button>
+      </div>
+      <div id="accounts_table" class="scroll-y"><div class="empty">点击「刷新列表」读取账号</div></div>
+      <div class="status" id="scan_status" style="margin-top:14px">401 扫描：未运行</div>
+      <div class="field-inline">
+        <button id="scan401" class="btn">扫描并重登 401 账号</button>
+        <label class="check"><input id="auto_scan" type="checkbox"> <span>定期扫描</span></label>
+        <span class="unit">每</span>
+        <input id="scan_interval" class="num" type="number" min="1" max="1440" value="10">
+        <span class="unit">分钟</span>
+      </div>
+    </div>
   </div>
 </div>
 <script>
@@ -150,6 +366,73 @@ let jobId = null;
 let savedSettings = {};
 const $ = (id) => document.getElementById(id);
 let groupChoices = [];
+let apiKeyGroupChoices = [];
+
+/* ---------- 供应商预设 ---------- */
+const PROVIDER_PRESETS = {
+  huggingface: {
+    label: 'HuggingFace',
+    base_url: 'https://router.huggingface.co/v1',
+    platform: 'openai',
+    prefix: 'hf',
+    model_mapping: [
+      'deepseek-v4-pro=deepseek-ai/DeepSeek-V4-Pro',
+      'deepseek-v4.1-flash=deepseek-ai/DeepSeek-V4.1-Flash:inference-net',
+      'deepseek-v4.1-flash-1017=deepseek-ai/DeepSeek-V4.1-Flash-1017:particle-ai',
+      'kimi-k3=moonshotai/Kimi-K3',
+      'kimi-k3.1-pro=moonshotai/Kimi-K3.1-Pro',
+    ].join('\n'),
+  },
+};
+function applyPreset(name) {
+  const preset = PROVIDER_PRESETS[name];
+  if (!preset) return;
+  $('api_key_base_url').value = preset.base_url;
+  $('api_key_platform').value = preset.platform;
+  if (preset.prefix) $('api_key_prefix').value = preset.prefix;
+  if (preset.model_mapping) $('api_key_model_mapping').value = preset.model_mapping;
+  document.querySelectorAll('.preset').forEach((btn) => btn.classList.toggle('active', btn.dataset.preset === name));
+}
+$('preset_row').innerHTML = Object.entries(PROVIDER_PRESETS)
+  .map(([key, preset]) => `<button type="button" class="preset" data-preset="${key}">${escapeHtml(preset.label)}</button>`)
+  .join('');
+$('preset_row').addEventListener('click', (event) => {
+  const btn = event.target.closest('.preset');
+  if (btn) applyPreset(btn.dataset.preset);
+});
+
+/* ---------- 主题 ---------- */
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  // 图标表示“点击后会切换到”的模式：深色时显示太阳，浅色时显示月亮。
+  $('theme_toggle').textContent = theme === 'light' ? '🌙' : '☀';
+  $('theme_toggle').title = theme === 'light' ? '切换到深色' : '切换到浅色';
+  try { localStorage.setItem('poolpilot-theme', theme); } catch (err) {}
+}
+$('theme_toggle').addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  applyTheme(next);
+});
+applyTheme((() => { try { return localStorage.getItem('poolpilot-theme') || 'dark'; } catch (err) { return 'dark'; } })());
+
+/* ---------- 标签页 ---------- */
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((item) => item.classList.toggle('active', item === tab));
+    const name = tab.dataset.tab;
+    $('panel-import').hidden = name !== 'import';
+    $('panel-keys').hidden = name !== 'keys';
+    try { localStorage.setItem('poolpilot-tab', name); } catch (err) {}
+  });
+});
+(() => {
+  let saved = 'import';
+  try { saved = localStorage.getItem('poolpilot-tab') || 'import'; } catch (err) {}
+  const tab = document.querySelector(`.tab[data-tab="${saved}"]`);
+  if (tab) tab.click();
+})();
+
+/* ---------- 分组多选 ---------- */
 function selectedGroupIds() {
   return Array.from(document.querySelectorAll('.group-checkbox:checked')).map((item) => String(item.value));
 }
@@ -161,6 +444,33 @@ function updateGroupTrigger() {
   });
   $('group_trigger').textContent = names.length ? names.join(' + ') : '请选择分组';
 }
+function selectedApiKeyGroupIds() {
+  return Array.from(document.querySelectorAll('.apikey-group-checkbox:checked')).map((item) => String(item.value));
+}
+function updateApiKeyGroupTrigger() {
+  const ids = selectedApiKeyGroupIds();
+  const names = ids.map((id) => {
+    const group = apiKeyGroupChoices.find((item) => String(item.id) === id);
+    return group ? group.name : id;
+  });
+  $('api_key_group_trigger').textContent = names.length ? names.join(' + ') : '请选择分组';
+}
+function bindMultiSelect(triggerId, panelId, optionsId, checkboxClass, onPick, {single = false} = {}) {
+  $(triggerId).addEventListener('click', (event) => {
+    event.stopPropagation();
+    $(panelId).hidden = !$(panelId).hidden;
+  });
+  $(panelId).addEventListener('click', (event) => event.stopPropagation());
+  $(optionsId).addEventListener('change', (event) => {
+    if (!event.target.classList.contains(checkboxClass)) return;
+    if (single && event.target.checked) {
+      document.querySelectorAll('.' + checkboxClass).forEach((box) => { if (box !== event.target) box.checked = false; });
+    }
+    onPick();
+  });
+  document.addEventListener('click', () => { $(panelId).hidden = true; });
+}
+
 function formConfig() {
   const ids = selectedGroupIds();
   const first = groupChoices.find((item) => String(item.id) === (ids[0] || ''));
@@ -174,6 +484,12 @@ function formConfig() {
     group_name: first ? first.name : '',
     proxy: $('proxy').value.trim(),
     concurrency: Number($('concurrency').value || 1),
+    model_mapping: $('model_mapping').value,
+    api_key_text: $('api_key_text').value,
+    api_key_base_url: $('api_key_base_url').value.trim(),
+    api_key_platform: $('api_key_platform').value,
+    api_key_prefix: $('api_key_prefix').value.trim(),
+    api_key_group_id: selectedApiKeyGroupIds()[0] || '',
   };
 }
 async function saveSettings() {
@@ -196,6 +512,11 @@ async function loadSettings() {
     $('admin_password').placeholder = savedSettings.admin_password_set ? '已保存，留空沿用' : '管理员密码';
     $('proxy').value = savedSettings.proxy || '';
     $('concurrency').value = savedSettings.concurrency || 1;
+    $('model_mapping').value = savedSettings.model_mapping || '';
+    $('api_key_text').value = savedSettings.api_key_text || '';
+    $('api_key_base_url').value = savedSettings.api_key_base_url || '';
+    $('api_key_platform').value = savedSettings.api_key_platform || 'openai';
+    $('api_key_prefix').value = savedSettings.api_key_prefix || '';
   } catch (err) {}
 }
 $('start').addEventListener('click', async () => {
@@ -231,7 +552,9 @@ async function poll() {
     const cls = item.status === 'failed' || item.status === 'import_failed' ? 'bad' : (item.status === 'skipped' ? 'skip' : 'ok');
     return `<tr><td>${i+1}</td><td>${escapeHtml(item.email)}</td><td class="${cls}">${escapeHtml(item.status_text || item.status)}</td><td>${escapeHtml(item.plan_type || '')}</td><td>${item.account_id || ''}</td><td>${escapeHtml(item.error || '')}</td></tr>`;
   }).join('');
-  $('results').innerHTML = `<table><thead><tr><th>#</th><th>邮箱</th><th>状态</th><th>套餐</th><th>账号ID</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`;
+  $('results').innerHTML = rows
+    ? `<table><thead><tr><th>#</th><th>邮箱</th><th>状态</th><th>套餐</th><th>账号ID</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`
+    : '<div class="empty">没有账号记录</div>';
   if (data.status === 'running') setTimeout(poll, 1000);
   else {
     $('start').disabled = false;
@@ -245,9 +568,11 @@ async function loadVault() {
   try {
     const resp = await fetch('/api/vault');
     const data = await resp.json();
-    const rows = (data.items || []).map((item) => `<tr><td><input class="vault-check" type="checkbox" value="${escapeHtml(item.email)}" style="width:auto"></td><td>${escapeHtml(item.email)}</td><td>${escapeHtml(item.last_status || '')}</td><td>${escapeHtml(item.last_plan || '')}</td><td>${escapeHtml(item.last_login_at || '')}</td><td>${escapeHtml(item.last_workspace_name || '')}</td></tr>`).join('');
+    const items = data.items || [];
+    if (!items.length) { $('vault').innerHTML = '<div class="empty">暂无已保存账号</div>'; return; }
+    const rows = items.map((item) => `<tr><td><input class="vault-check" type="checkbox" value="${escapeHtml(item.email)}" style="width:auto"></td><td>${escapeHtml(item.email)}</td><td>${escapeHtml(item.last_status || '')}</td><td>${escapeHtml(item.last_plan || '')}</td><td>${escapeHtml(item.last_login_at || '')}</td><td>${escapeHtml(item.last_workspace_name || '')}</td></tr>`).join('');
     $('vault').innerHTML = `<table><thead><tr><th></th><th>邮箱</th><th>上次状态</th><th>套餐</th><th>上次登录</th><th>空间</th></tr></thead><tbody>${rows}</tbody></table>`;
-  } catch (err) { $('vault').textContent = '读取账号库失败: ' + err.message; }
+  } catch (err) { $('vault').innerHTML = `<div class="empty">读取账号库失败: ${escapeHtml(err.message)}</div>`; }
 }
 async function loadGroups() {
   try {
@@ -266,6 +591,18 @@ async function loadGroups() {
     updateGroupTrigger();
   } catch (err) { $('status').textContent = err.message; }
 }
+async function loadApiKeyGroups() {
+  const resp = await fetch('/api/groups', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(formConfig())
+  });
+  const data = await resp.json();
+  if (!resp.ok) throw new Error(data.error || '获取分组失败');
+  apiKeyGroupChoices = Array.isArray(data.items) ? data.items : [];
+  const saved = String(savedSettings.api_key_group_id || '');
+  $('api_key_group_options').innerHTML = apiKeyGroupChoices.map((item) => `<label class="multi-option"><input class="apikey-group-checkbox" type="checkbox" value="${item.id}" ${saved === String(item.id) ? 'checked' : ''}><span>${escapeHtml(item.name)}${item.platform ? ' [' + escapeHtml(item.platform) + ']' : ''}</span></label>`).join('');
+  updateApiKeyGroupTrigger();
+}
 async function loadAccounts() {
   try {
     const resp = await fetch('/api/accounts', {
@@ -274,10 +611,14 @@ async function loadAccounts() {
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || '获取账号列表失败');
-    const rows = (data.items || []).map((item) => `<tr><td>${item.id}</td><td>${escapeHtml(item.email)}</td><td>${escapeHtml(item.name)}</td><td>${escapeHtml(item.status)}</td><td class="${item.is_401 ? 'bad' : 'ok'}">${item.is_401 ? '401' : ''}</td><td>${escapeHtml(item.error_message || '')}</td></tr>`).join('');
-    $('accounts').innerHTML = `<table><thead><tr><th>ID</th><th>邮箱</th><th>名称</th><th>状态</th><th>401</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`;
+    const items = data.items || [];
+    if (!items.length) { $('accounts_table').innerHTML = '<div class="empty">sub2api 中没有 OpenAI OAuth 账号</div>'; }
+    else {
+      const rows = items.map((item) => `<tr><td>${item.id}</td><td>${escapeHtml(item.email)}</td><td>${escapeHtml(item.name)}</td><td>${escapeHtml(item.status)}</td><td class="${item.is_401 ? 'bad' : 'ok'}">${item.is_401 ? '401' : ''}</td><td>${escapeHtml(item.error_message || '')}</td></tr>`).join('');
+      $('accounts_table').innerHTML = `<table><thead><tr><th>ID</th><th>邮箱</th><th>名称</th><th>状态</th><th>401</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
     $('scan_status').textContent = `401 扫描：当前 ${data['401'] || 0} 个 401 账号`;
-  } catch (err) { $('accounts').textContent = '读取账号列表失败: ' + err.message; }
+  } catch (err) { $('accounts_table').innerHTML = `<div class="empty">读取账号列表失败: ${escapeHtml(err.message)}</div>`; }
 }
 async function loadScanState() {
   try {
@@ -295,24 +636,101 @@ async function updateScanSchedule() {
     body: JSON.stringify({enabled: $('auto_scan').checked, interval_minutes: Number($('scan_interval').value || 10)})
   });
 }
-$('load_groups').addEventListener('click', loadGroups);
-$('refresh_accounts').addEventListener('click', loadAccounts);
-$('group_trigger').addEventListener('click', (event) => {
-  event.stopPropagation();
-  $('group_panel').hidden = !$('group_panel').hidden;
+
+/* ---------- 独立 API Key 流程 ---------- */
+$('import_api_keys').addEventListener('click', async () => {
+  const text = $('api_key_text').value.trim();
+  if (!text) { alert('请先粘贴 API Key，每行一个'); return; }
+  $('import_api_keys').disabled = true;
+  $('api_key_status').textContent = '正在导入…';
+  try {
+    await saveSettings();
+    const resp = await fetch('/api/apikey-accounts', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({...formConfig(), api_key_text: text, api_key_model_mapping: $('api_key_model_mapping').value})
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || '导入失败');
+    renderApiKeyResults(data);
+  } catch (err) {
+    $('api_key_status').textContent = '错误: ' + err.message;
+    $('api_key_results').innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
+    $('api_key_summary').innerHTML = '';
+  } finally { $('import_api_keys').disabled = false; }
 });
-$('group_panel').addEventListener('click', (event) => event.stopPropagation());
-$('group_options').addEventListener('change', (event) => {
-  if (!event.target.classList.contains('group-checkbox')) return;
+$('check_balance').addEventListener('click', async () => {
+  const text = $('api_key_text').value.trim();
+  if (!text) { alert('请先粘贴 API Key，每行一个'); return; }
+  $('check_balance').disabled = true;
+  $('balance_meta').textContent = '查询中…';
+  $('balance_card').hidden = false;
+  try {
+    const resp = await fetch('/api/apikey-balance', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({api_key_text: text, proxy: $('proxy').value.trim()})
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || '查询失败');
+    const items = data.items || [];
+    const okCount = items.filter((item) => item.ok).length;
+    $('balance_meta').textContent = `${items.length} 个 key，成功 ${okCount}，失败 ${items.length - okCount}`;
+    const rows = items.map((item, i) => {
+      const short = item.key.length > 18 ? item.key.slice(0, 10) + '…' + item.key.slice(-4) : item.key;
+      const credit = item.ok ? formatCredit(item) : '';
+      return `<tr><td>${i+1}</td><td>${escapeHtml(short)}</td><td class="${item.ok ? 'ok' : 'bad'}">${item.ok ? '有效' : '失败'}</td><td>${escapeHtml(credit)}</td><td>${escapeHtml(item.error || '')}</td></tr>`;
+    }).join('');
+    $('balance_results').innerHTML = rows
+      ? `<table><thead><tr><th>#</th><th>Key</th><th>状态</th><th>余额</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`
+      : '<div class="empty">没有结果</div>';
+  } catch (err) {
+    $('balance_meta').textContent = '错误';
+    $('balance_results').innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
+  } finally { $('check_balance').disabled = false; }
+});
+function formatCredit(item) {
+  const raw = item.raw || {};
+  if (typeof raw === 'object' && raw !== null) {
+    // 常见结构：{ credits: { amount, currency } } 或 { credits: <number> }
+    const credits = raw.credits;
+    if (typeof credits === 'number') return String(credits);
+    if (credits && typeof credits === 'object') {
+      const amount = credits.amount ?? credits.balance ?? credits.remaining;
+      if (amount !== undefined) return `${amount}${credits.currency ? ' ' + credits.currency : ''}`;
+    }
+    const direct = raw.balance ?? raw.remaining ?? raw.amount;
+    if (direct !== undefined) return String(direct);
+  }
+  return JSON.stringify(raw);
+}
+function renderApiKeyResults(data) {
+  const s = {total: data.total || 0, success: data.success || 0, failed: data.failed || 0};
+  $('api_key_status').textContent = '导入完成';
+  $('api_key_summary').innerHTML = `<span class="pill">总计 ${s.total}</span><span class="pill ok">成功 ${s.success}</span><span class="pill bad">失败 ${s.failed}</span>`;
+  const rows = (data.results || []).map((item, i) => {
+    const cls = item.success ? 'ok' : 'bad';
+    return `<tr><td>${i+1}</td><td>${escapeHtml(item.name)}</td><td class="${cls}">${item.success ? '已入库' : '失败'}</td><td>${item.account_id || ''}</td><td>${escapeHtml(item.error || '')}</td></tr>`;
+  }).join('');
+  $('api_key_results').innerHTML = rows
+    ? `<table><thead><tr><th>#</th><th>账号名称</th><th>状态</th><th>账号ID</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`
+    : '<div class="empty">没有账号记录</div>';
+  if (data.warnings && data.warnings.length) {
+    $('api_key_results').insertAdjacentHTML('beforeend', `<div class="hint">已跳过：${escapeHtml(data.warnings.join('；'))}</div>`);
+  }
+}
+
+/* ---------- 事件绑定 ---------- */
+$('load_groups').addEventListener('click', loadGroups);
+$('load_api_key_groups').addEventListener('click', () => loadApiKeyGroups().catch((err) => { $('api_key_status').textContent = err.message; }));
+bindMultiSelect('group_trigger', 'group_panel', 'group_options', 'group-checkbox', () => {
   const checked = Array.from(document.querySelectorAll('.group-checkbox:checked'));
   if (checked.length > 2) {
-    event.target.checked = false;
     alert('最多同时选择 2 个分组');
-    return;
+    checked[checked.length - 1].checked = false;
   }
   updateGroupTrigger();
 });
-document.addEventListener('click', () => { $('group_panel').hidden = true; });
+bindMultiSelect('api_key_group_trigger', 'api_key_group_panel', 'api_key_group_options', 'apikey-group-checkbox', updateApiKeyGroupTrigger, {single: true});
+$('refresh_accounts').addEventListener('click', loadAccounts);
 $('save_settings').addEventListener('click', async () => {
   try { await saveSettings(); $('status').textContent = '配置已保存到服务器本地'; }
   catch (err) { $('status').textContent = '保存失败: ' + err.message; }
@@ -321,6 +739,11 @@ let draftTimer = null;
 $('accounts').addEventListener('input', () => {
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => { saveSettings().catch(() => {}); }, 700);
+});
+let apiKeyDraftTimer = null;
+$('api_key_text').addEventListener('input', () => {
+  clearTimeout(apiKeyDraftTimer);
+  apiKeyDraftTimer = setTimeout(() => { saveSettings().catch(() => {}); }, 700);
 });
 $('auto_scan').addEventListener('change', updateScanSchedule);
 $('scan_interval').addEventListener('change', updateScanSchedule);
@@ -367,7 +790,6 @@ $('relogin').addEventListener('click', async () => {
 async function initConsole() {
   await loadSettings();
   await loadGroups();
-  await loadAccounts();
   loadVault();
   loadScanState();
 }
@@ -421,6 +843,7 @@ def _build_args(payload: dict, base_args, cfg: dict) -> SimpleNamespace:
         all_workspaces=bool(payload.get("all_workspaces") or cfg.get("all_workspaces", False)),
         skip_personal=bool(payload.get("skip_personal") or cfg.get("skip_personal", False)),
         only_existing=bool(payload.get("only_existing") or cfg.get("only_existing", False)),
+        model_mapping=payload.get("model_mapping") if payload.get("model_mapping") is not None else cfg.get("model_mapping", ""),
         vault_path=cfg.get("vault_path") or core.default_vault_path(),
         no_vault=False,
         dry_run=False,
@@ -447,7 +870,7 @@ def _admin_from_values(payload: dict, cfg: dict) -> core.Sub2APIAdmin:
 
 
 def _persist_settings(cfg: dict, payload: dict) -> None:
-    keys = ("site", "admin_key", "admin_email", "admin_password", "group_id", "group_ids", "group_name", "proxy", "concurrency")
+    keys = ("site", "admin_key", "admin_email", "admin_password", "group_id", "group_ids", "group_name", "proxy", "concurrency", "model_mapping", "api_key_base_url", "api_key_platform", "api_key_group_id", "api_key_prefix")
     updates = {}
     for key in keys:
         if key not in payload:
@@ -479,6 +902,7 @@ def _create_job(accounts: list[core.AccountLine], payload: dict, base_args, cfg:
         "items": [],
         "has_accounts_text": has_accounts_text,
         "summary": {"total": len(accounts), "success": 0, "failed": 0},
+        "api_keys": [],
     }
     with JOBS_LOCK:
         JOBS[job_id] = job
@@ -575,6 +999,7 @@ def _run_job(job_id: str, accounts: list[core.AccountLine], args: SimpleNamespac
             job["items"] = items
             if job.get("has_accounts_text"):
                 job["remaining_accounts_text"] = remaining_text
+            job["api_keys"] = list(getattr(args, "api_keys", []) or [])
             job["summary"] = {
                 "total": len(items),
                 "success": sum(1 for x in items if x["status"] in ("success", "imported", "updated", "skipped")),
@@ -614,6 +1039,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/settings":
             settings = settings_store.safe_view(self.server.cfg)  # type: ignore[attr-defined]
             settings["accounts_text"] = settings_store.load_draft(self.server.cfg)  # type: ignore[attr-defined]
+            settings["api_key_text"] = settings_store.load_api_key_draft(self.server.cfg)  # type: ignore[attr-defined]
             self._json(200, {"settings": settings})
             return
         if path == "/api/vault":
@@ -700,12 +1126,15 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/settings":
-            setting_payload = {key: value for key, value in payload.items() if key != "accounts_text"}
+            setting_payload = {key: value for key, value in payload.items() if key not in ("accounts_text", "api_key_text")}
             settings_store.save(self.server.cfg, setting_payload)  # type: ignore[attr-defined]
             if "accounts_text" in payload:
                 settings_store.save_draft(self.server.cfg, payload.get("accounts_text", ""))  # type: ignore[attr-defined]
+            if "api_key_text" in payload:
+                settings_store.save_api_key_draft(self.server.cfg, payload.get("api_key_text", ""))  # type: ignore[attr-defined]
             settings = settings_store.safe_view(self.server.cfg)  # type: ignore[attr-defined]
             settings["accounts_text"] = settings_store.load_draft(self.server.cfg)  # type: ignore[attr-defined]
+            settings["api_key_text"] = settings_store.load_api_key_draft(self.server.cfg)  # type: ignore[attr-defined]
             self._json(200, {"settings": settings})
             return
 
@@ -743,6 +1172,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(500, {"error": str(exc)})
             return
 
+        if path == "/api/apikey-balance":
+            try:
+                keys, _ = core.parse_api_key_lines(payload.get("api_key_text") or "")
+                if not keys:
+                    self._json(400, {"error": "没有可查询的 API Key"})
+                    return
+                items = [core.query_huggingface_credit(key, proxy=str(payload.get("proxy") or "")) for key in keys]
+                self._json(200, {"items": items})
+            except Exception as exc:  # noqa: BLE001
+                self._json(500, {"error": str(exc)})
+            return
+
         if path == "/api/accounts":
             try:
                 _persist_settings(self.server.cfg, payload)  # type: ignore[attr-defined]
@@ -760,6 +1201,58 @@ class Handler(BaseHTTPRequestHandler):
                     for account in accounts
                 ]
                 self._json(200, {"items": items, "total": len(items), "401": sum(1 for item in items if item["is_401"])})
+            except Exception as exc:  # noqa: BLE001
+                self._json(500, {"error": str(exc)})
+            return
+
+        if path == "/api/apikey-accounts":
+            try:
+                base_url = str(payload.get("api_key_base_url") or self.server.cfg.get("api_key_base_url") or "").strip()  # type: ignore[attr-defined]
+                if not base_url:
+                    self._json(400, {"error": "请填写 API Key 账号的 base_url"})
+                    return
+                keys, errors = core.parse_api_key_lines(payload.get("api_key_text") or "")
+                if not keys:
+                    self._json(400, {"error": "没有可导入的 API Key" + ("：" + "；".join(errors[:3]) if errors else "")})
+                    return
+                try:
+                    model_mapping = core.parse_model_mapping(payload.get("model_mapping") or "")
+                except ValueError as exc:
+                    self._json(400, {"error": f"模型映射格式错误：{exc}"})
+                    return
+                raw_group = payload.get("api_key_group_id") or _group_id_string(payload, self.server.cfg)  # type: ignore[attr-defined]
+                group_ids = [int(x.strip()) for x in str(raw_group).split(",") if str(x).strip()]
+                payloads = core.build_api_key_accounts(
+                    keys,
+                    base_url,
+                    platform=str(payload.get("api_key_platform") or "openai").strip() or "openai",
+                    name_prefix=payload.get("api_key_prefix") or "",
+                    group_ids=group_ids,
+                    model_mapping=model_mapping,
+                    priority=int(self.server.cfg.get("priority", 1) or 1),  # type: ignore[attr-defined]
+                    concurrency=int(payload.get("concurrency") or self.server.cfg.get("concurrency", 10) or 10),  # type: ignore[attr-defined]
+                )
+                if not group_ids:
+                    group_ids = core.resolve_group_ids(_admin_from_values(payload, self.server.cfg), [], payload.get("group_name") or "")  # type: ignore[attr-defined]
+                    for item in payloads:
+                        item["group_ids"] = group_ids
+                response = _admin_from_values(payload, self.server.cfg).import_api_key_accounts(payloads)  # type: ignore[attr-defined]
+                results = [
+                    {
+                        "name": item.get("name", ""),
+                        "success": bool(item.get("success")),
+                        "error": item.get("error", ""),
+                        "account_id": item.get("id"),
+                    }
+                    for item in (response.get("results") or [])
+                ]
+                self._json(200, {
+                    "total": len(payloads),
+                    "success": int(response.get("success") or 0),
+                    "failed": int(response.get("failed") or 0),
+                    "results": results,
+                    "warnings": errors,
+                })
             except Exception as exc:  # noqa: BLE001
                 self._json(500, {"error": str(exc)})
             return
@@ -802,6 +1295,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if path != "/api/jobs":
             self._json(404, {"error": "not found"})
+            return
+        try:
+            core.parse_model_mapping(payload.get("model_mapping") or "")
+        except ValueError as exc:
+            self._json(400, {"error": f"模型映射格式错误：{exc}"})
             return
         accounts = []
         errors = []
