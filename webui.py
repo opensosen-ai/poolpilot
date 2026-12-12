@@ -1023,7 +1023,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        # HEAD 请求只需要头部；健康检查/探针常用 HEAD，直接 501 会误报故障。
+        if not getattr(self, "_head_only", False):
+            self.wfile.write(body)
+
+    def do_HEAD(self):
+        self._head_only = True
+        try:
+            self.do_GET()
+        finally:
+            self._head_only = False
 
     def _json(self, code: int, payload: dict):
         self._send(code, json.dumps(payload, ensure_ascii=False).encode("utf-8"))
