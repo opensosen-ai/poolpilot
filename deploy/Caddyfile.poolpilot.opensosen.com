@@ -10,6 +10,12 @@
 #
 # 生成 Basic Auth 密码哈希：
 #   caddy hash-password --plaintext '你的密码'
+#
+# reverse_proxy 目标按 Caddy 的部署形态二选一：
+#   - Caddy 跑在宿主上          → 127.0.0.1:8901
+#   - Caddy 跑在 Docker 容器里  → 172.19.0.1:8901，并需要 poolpilot-caddy-bridge.service
+#     （容器到不了宿主 loopback；详见 DEPLOY-CHECKLIST.md 第 6a 节）
+#   下面给的是宿主形态。
 
 poolpilot.opensosen.com {
 	encode gzip

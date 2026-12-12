@@ -1,0 +1,30 @@
+[Unit]
+# 当 Caddy 跑在 Docker 容器里时，容器到不了宿主的 127.0.0.1，
+# 因此需要这个 socat 桥把 Docker 私网地址 172.19.0.1:8901 转发到
+# PoolPilot 实际监听的 127.0.0.1:8901。
+#
+# 仅在「Caddy 在容器内、PoolPilot 在宿主 systemd」的部署形态下需要。
+# 如果 Caddy 直接跑在宿主上，不需要本 unit，反代目标写 127.0.0.1:8901 即可。
+#
+# 注意：本 unit 里的 172.19.0.1 依赖 Docker 网络的 subnet/gateway 不变，
+# 配套的 UFW 规则还依赖网桥接口名。详见 deploy/DEPLOY-CHECKLIST.md「Caddy 在容器内」一节。
+Description=Private bridge for containerized Caddy to PoolPilot
+After=network-online.target docker.service poolpilot.service
+Requires=docker.service poolpilot.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=poolpilot
+Group=poolpilot
+# bind= 固定监听 Docker 私网网关地址；range= 限制来源为 Docker 私网网段
+ExecStart=/usr/bin/socat TCP4-LISTEN:8901,bind=172.19.0.1,range=172.19.0.0/16,reuseaddr,fork TCP4:127.0.0.1:8901
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

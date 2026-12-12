@@ -164,7 +164,56 @@ poolpilot.opensosen.com {
 
 **只改反代目标这一行**，`basic_auth` 里已有的哈希保持不动（改哈希会导致现有密码失效）。
 
-校验并热加载：
+### 6a. 如果 Caddy 跑在 Docker 容器里
+
+容器到不了宿主的 `127.0.0.1`，上面那条 `reverse_proxy 127.0.0.1:8901` 在容器里会连不上。需要加一层 socat 桥：
+
+```bash
+sudo apt-get install -y socat
+sudo cp deploy/poolpilot-caddy-bridge.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now poolpilot-caddy-bridge
+systemctl is-active poolpilot-caddy-bridge
+
+# 放行 Docker 私网到桥接地址（把 br-xxxx 换成实际的网桥接口名）
+ip -o link show | awk -F': ' '{print $2}' | grep '^br-'
+sudo ufw allow in on br-<网桥> from 172.19.0.0/16 to 172.19.0.1 port 8901 proto tcp
+sudo ufw status numbered | grep 8901
+```
+
+Caddy 的 `reverse_proxy` 目标这时写 `172.19.0.1:8901`（Docker 私网网关），不是 `127.0.0.1:8901`。
+
+**这个方案有两个不稳定的依赖，重建 Docker 网络后需要重新核对：**
+
+1. **网桥接口名会变** —— `br-<id>` 里的 id 由 Docker 网络 ID 派生。删掉再重建该 Docker 网络后名字会变，**UFW 规则会静默失效**（表现：Caddy 502）。用 `ip -o link show | grep '^br-'` 查当前名字，必要时更新规则。
+2. **`172.19.0.1` 依赖该网络的 subnet/gateway 不变** —— 如果网络重建后网段变了，`ExecStart` 里的 `bind=172.19.0.1` 和 UFW 规则都要跟着改。
+
+用下面两条命令核对当前值，和 unit / UFW 里写的是否一致：
+
+```bash
+docker network inspect sub2api-opensosen_sub2api-network --format '{{.Id}} {{range .IPAM.Config}}{{.Subnet}} gw={{.Gateway}}{{end}}'
+ip -o link show | grep '^.*br-'
+```
+
+**启动顺序与就绪**：unit 里的 `After=` + `Requires=` 只保证**启动** bridge 时先起 Docker 与 PoolPilot，并在所需服务被停止/重启时**停止** bridge。它**不是双向联动**：单独重启 Docker 或 PoolPilot 之后，bridge 不会因此自动重新启动。
+
+两个 unit 都是 `enabled`，正常开机流程会拉起它们；但 Docker 网络、socat listener 与 Caddy 容器之间**没有显式的就绪依赖**，Docker 处于 active 并不代表 listener 已就绪。socat 的 `Restart=on-failure` + `RestartSec=2` 只覆盖进程崩溃，不等于按网络就绪做可靠重试。
+
+结论：**不要假定 Docker 重启或网络重建后，bridge 一定在 Caddy 首次回源前就绪**。表现为短时 502。排查顺序：
+
+```bash
+systemctl is-active poolpilot-caddy-bridge
+ss -lntp | grep 8901                 # 看 172.19.0.1:8901 是否有监听
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8901/   # 应用本身
+```
+
+如果 bridge 没起来而应用正常，`sudo systemctl restart poolpilot-caddy-bridge` 即可恢复。
+
+**如果 Caddy 直接跑在宿主上**（非容器），跳过本节，不需要 socat 桥。
+
+---
+
+校验并热加载 Caddy：
 
 ```bash
 # 找到 Caddy 容器名
@@ -222,7 +271,9 @@ curl -s -o /dev/null -w 'after upgrade -> %{http_code}\n' http://127.0.0.1:8901/
 |---|---|
 | `local -> 000` | 服务没起来：`journalctl -u poolpilot -n 50` |
 | 启动报权限错 | `ProtectSystem=full` 下代码目录只读，确认数据都落在 `data/`（已是默认）；检查 `ReadWritePaths=/opt/poolpilot/data` |
-| `local -> 200` 但域名 502 | Caddy 反代目标没改成 `127.0.0.1:8901`；确认 Caddy 与宿主同网络能访问宿主回环 |
+| `local -> 200` 但域名 502 | Caddy 在宿主上：反代目标应写 `127.0.0.1:8901`。Caddy 在容器内：目标应写 `172.19.0.1:8901`，且需 bridge unit 在跑（见 6a 节） |
+| 域名 502，且 `ss -lntp \| grep 8901` 看不到 `172.19.0.1` | socat 桥没起来：`systemctl restart poolpilot-caddy-bridge`；若仍失败，核对 6a 节里网桥名和网关是否变了 |
+| Docker 网络重建后突然 502 | 网桥接口名或 subnet 变了，UFW 规则与 `ExecStart` 的 `bind=` 都要按新值更新（见 6a 节） |
 | 域名 401 但输密码也 401 | `basic_auth` 哈希被改坏了，恢复原哈希 |
 | 登录账号报 `impersonate` | venv 里缺 `curl-cffi`，重跑第 3 步 |
 
