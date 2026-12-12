@@ -188,6 +188,8 @@ Caddy 的 `reverse_proxy` 目标这时写 `172.19.0.1:8901`（Docker 私网网�
 1. **网桥接口名会变** —— `br-<id>` 里的 id 由 Docker 网络 ID 派生。删掉再重建该 Docker 网络后名字会变，**UFW 规则会静默失效**（表现：Caddy 502）。用 `ip -o link show | grep '^br-'` 查当前名字，必要时更新规则。
 2. **`172.19.0.1` 依赖该网络的 subnet/gateway 不变** —— 如果网络重建后网段变了，`ExecStart` 里的 `bind=172.19.0.1` 和 UFW 规则都要跟着改。
 
+> 正常情况下不会触发：把该网络声明为 `external: true` 时，`docker compose down/up` 不会删除或重建它（网络不存在时 Compose 会直接报错）。只有**手工删除网络**才会遇到。
+
 用下面两条命令核对当前值，和 unit / UFW 里写的是否一致：
 
 ```bash
@@ -195,11 +197,43 @@ docker network inspect sub2api-opensosen_sub2api-network --format '{{.Id}} {{ran
 ip -o link show | grep '^.*br-'
 ```
 
+**手工重建网络后的恢复清单**（顺序执行）：
+
+```bash
+# 1) 用上面 inspect 的输出，比对网桥名与网关是否和下面两处一致
+grep -E 'bind=|range=' /etc/systemd/system/poolpilot-caddy-bridge.service
+sudo ufw status numbered | grep 8901
+
+# 2) 若网桥名变了：删旧规则、按新名加回
+sudo ufw status numbered | grep 8901          # 记下旧规则编号
+sudo ufw delete <编号>
+sudo ufw allow in on br-<新网桥> from 172.19.0.0/16 to <新网关> port 8901 proto tcp
+
+# 3) 若网关/网段变了：改 unit 里的 bind= 与 range=，再重载
+sudo systemctl daemon-reload
+sudo systemctl restart poolpilot-caddy-bridge
+
+# 4) 确认监听与公网可达
+ss -lntp | grep 8901
+curl -s -o /dev/null -w 'auth -> %{http_code}\n' -u admin:'PASSWORD' https://poolpilot.opensosen.com/
+```
+
 **启动顺序与就绪**：unit 里的 `After=` + `Requires=` 只保证**启动** bridge 时先起 Docker 与 PoolPilot，并在所需服务被停止/重启时**停止** bridge。它**不是双向联动**：单独重启 Docker 或 PoolPilot 之后，bridge 不会因此自动重新启动。
 
 两个 unit 都是 `enabled`，正常开机流程会拉起它们；但 Docker 网络、socat listener 与 Caddy 容器之间**没有显式的就绪依赖**，Docker 处于 active 并不代表 listener 已就绪。socat 的 `Restart=on-failure` + `RestartSec=2` 只覆盖进程崩溃，不等于按网络就绪做可靠重试。
 
-结论：**不要假定 Docker 重启或网络重建后，bridge 一定在 Caddy 首次回源前就绪**。表现为短时 502。排查顺序：
+结论：**不要假定 Docker 重启或网络重建后，bridge 一定在 Caddy 首次回源前就绪**。表现为短时 502。
+
+**建议给该站点开访问日志**，否则事后无法确认是否出现过 502 窗口：
+
+```caddyfile
+log {
+    output file /var/log/caddy/poolpilot.log
+    format json
+}
+```
+
+排查顺序：
 
 ```bash
 systemctl is-active poolpilot-caddy-bridge

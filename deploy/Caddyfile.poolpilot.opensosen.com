@@ -47,6 +47,8 @@ poolpilot.opensosen.com {
 		}
 	}
 
+	# 访问日志：记录状态码，用于事后确认是否出现过 502（bridge 未就绪窗口）
+	# 没有这段日志时，历史 502 无法回溯。
 	log {
 		output file /var/log/caddy/poolpilot.log
 		format json
