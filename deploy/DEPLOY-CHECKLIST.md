@@ -1,0 +1,238 @@
+# PoolPilot 部署清单（可直接粘贴执行）
+
+目标：把 PoolPilot 部署到 `https://poolpilot.opensosen.com/`（systemd + venv + Caddy）。
+
+- 代码：`https://github.com/opensosen-ai/poolpilot`，main 分支
+- 代码目录：`/opt/poolpilot`
+- 监听：`127.0.0.1:8901`（不对外，只走 Caddy）
+- 持久数据：`/opt/poolpilot/data`（**不要删**）
+
+> 下面的命令假设你已有服务器 root/sudo 权限，且 Caddy 已在本机运行。
+> 逐段执行，每段结束看一眼输出再继续。
+
+---
+
+## 0. 先看现状
+
+```bash
+# 当前是否有旧容器在跑（本次迁移会替换它）
+docker ps -a --filter name=poolpilot-app
+
+# 数据目录还在不在
+ls -la /opt/poolpilot/data 2>/dev/null || echo "data 目录不存在"
+
+# 8901 是否被占用
+ss -lntp | grep 8901 || echo "8901 空闲"
+```
+
+**如果 `/opt/poolpilot/data` 有文件，先备份一份**（里面有 sub2api 管理员凭据和账号库）：
+
+```bash
+sudo cp -a /opt/poolpilot/data /opt/poolpilot/data.bak.$(date +%F-%H%M%S)
+ls -la /opt/poolpilot/ | grep data
+```
+
+---
+
+## 1. 停掉旧 Docker 容器
+
+旧容器和新服务都监听 8901，会冲突。
+
+```bash
+docker stop poolpilot-app 2>/dev/null || true
+docker rm poolpilot-app 2>/dev/null || true
+docker ps -a --filter name=poolpilot-app
+```
+
+---
+
+## 2. 建运行用户和代码目录
+
+```bash
+# 专用系统用户（无登录 shell）
+sudo useradd -r -s /usr/sbin/nologin poolpilot 2>/dev/null || echo "用户已存在"
+
+# 拉代码（已存在则改为 git pull）
+sudo mkdir -p /opt/poolpilot
+if [ -d /opt/poolpilot/.git ]; then
+  cd /opt/poolpilot && sudo -u poolpilot git pull
+else
+  sudo git clone https://github.com/opensosen-ai/poolpilot.git /opt/poolpilot
+fi
+cd /opt/poolpilot
+sudo git log --oneline -1
+```
+
+---
+
+## 3. 建 venv 装依赖
+
+```bash
+cd /opt/poolpilot
+sudo python3 -m venv venv
+sudo ./venv/bin/pip install --upgrade pip
+sudo ./venv/bin/pip install -r requirements.txt
+
+# 确认关键依赖装上了（curl-cffi 缺失会导致登录报 impersonate 错误）
+./venv/bin/python -c "import curl_cffi, requests; print('curl_cffi', curl_cffi.__version__)"
+```
+
+---
+
+## 4. 准备数据目录并授权
+
+```bash
+cd /opt/poolpilot
+sudo mkdir -p data
+sudo chown -R poolpilot:poolpilot /opt/poolpilot
+sudo chmod 700 /opt/poolpilot/data
+ls -ld /opt/poolpilot/data
+```
+
+---
+
+## 5. 装 systemd 服务
+
+```bash
+cd /opt/poolpilot
+sudo cp deploy/poolpilot.service /etc/systemd/system/poolpilot.service
+
+# 代码不在 /opt/poolpilot 时才需要改路径（默认无需执行）：
+# sudo sed -i 's#/opt/poolpilot#你的实际路径#g' /etc/systemd/system/poolpilot.service
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now poolpilot
+sleep 2
+sudo systemctl status poolpilot --no-pager -l
+```
+
+**本机自检**（关键一步，先确认服务自己活着）：
+
+```bash
+curl -s -o /dev/null -w 'local / -> %{http_code}\n' http://127.0.0.1:8901/
+sudo ss -lntp | grep 8901
+```
+
+期望：`local / -> 200`，且监听地址是 `127.0.0.1:8901`（不是 `0.0.0.0`）。
+
+服务起不来看日志：
+
+```bash
+sudo journalctl -u poolpilot -n 50 --no-pager
+```
+
+---
+
+## 6. Caddy 反向代理
+
+现有 Caddy 配置在 `/opt/sub2api-opensosen-proxy/Caddyfile`，目前反代到旧容器 `poolpilot-app:8901`。**把那个目标改成 `127.0.0.1:8901`**。
+
+参考 `deploy/Caddyfile.poolpilot.opensosen.com`，你的站点块应形如：
+
+```caddyfile
+poolpilot.opensosen.com {
+	encode gzip
+
+	# 控制台能填 sub2api 管理员凭据，务必保留认证
+	basic_auth {
+		admin <已有的密码哈希>
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# 注意：目标改成 127.0.0.1:8901（不再是 poolpilot-app:8901）
+	reverse_proxy 127.0.0.1:8901 {
+		header_up X-Real-IP {client_ip}
+		header_up X-Forwarded-For {client_ip}
+		header_up X-Forwarded-Proto {scheme}
+		flush_interval -1
+		transport http {
+			dial_timeout 10s
+			response_header_timeout 300s
+			read_timeout 600s
+			write_timeout 600s
+		}
+	}
+}
+```
+
+**只改反代目标这一行**，`basic_auth` 里已有的哈希保持不动（改哈希会导致现有密码失效）。
+
+校验并热加载：
+
+```bash
+# 找到 Caddy 容器名
+docker ps --format '{{.Names}}' | grep -i caddy
+
+# 校验配置（把 <caddy容器> 换成实际名字）
+docker exec <caddy容器> caddy validate --config /etc/caddy/Caddyfile
+
+# 热加载
+docker exec <caddy容器> caddy reload --config /etc/caddy/Caddyfile
+```
+
+---
+
+## 7. 验收
+
+```bash
+# 1) 本机服务
+curl -s -o /dev/null -w 'local        -> %{http_code}\n' http://127.0.0.1:8901/
+
+# 2) 匿名访问应被挡（期望 401）
+curl -s -o /dev/null -w 'anon  /      -> %{http_code}\n' https://poolpilot.opensosen.com/
+curl -s -o /dev/null -w 'anon  /api   -> %{http_code}\n' https://poolpilot.opensosen.com/api/settings
+
+# 3) 带认证应通过（期望 200）—— 把 PASSWORD 换成实际密码
+curl -s -o /dev/null -w 'auth  /      -> %{http_code}\n' -u admin:'PASSWORD' https://poolpilot.opensosen.com/
+
+# 4) 开机自启已开
+systemctl is-enabled poolpilot
+```
+
+期望：`local -> 200`、两个匿名 `401`、`auth -> 200`、`enabled`。
+
+浏览器打开 `https://poolpilot.opensosen.com/`，应能看到新版界面（顶部有「账号导入 / API Key」两个标签页）。
+
+---
+
+## 8. 以后升级
+
+```bash
+cd /opt/poolpilot
+sudo -u poolpilot git pull
+sudo -u poolpilot ./venv/bin/pip install -r requirements.txt
+sudo systemctl restart poolpilot
+curl -s -o /dev/null -w 'after upgrade -> %{http_code}\n' http://127.0.0.1:8901/
+```
+
+`data/` 不会被升级清空。
+
+---
+
+## 排障
+
+| 现象 | 排查 |
+|---|---|
+| `local -> 000` | 服务没起来：`journalctl -u poolpilot -n 50` |
+| 启动报权限错 | `ProtectSystem=full` 下代码目录只读，确认数据都落在 `data/`（已是默认）；检查 `ReadWritePaths=/opt/poolpilot/data` |
+| `local -> 200` 但域名 502 | Caddy 反代目标没改成 `127.0.0.1:8901`；确认 Caddy 与宿主同网络能访问宿主回环 |
+| 域名 401 但输密码也 401 | `basic_auth` 哈希被改坏了，恢复原哈希 |
+| 登录账号报 `impersonate` | venv 里缺 `curl-cffi`，重跑第 3 步 |
+
+## 数据文件说明（`/opt/poolpilot/data`）
+
+| 文件 | 内容 |
+|---|---|
+| `web-settings.json` | 站点、管理员凭据、分组、平台、模型映射 |
+| `accounts-vault.json` | 本地账号库（邮箱/密码/2FA） |
+| `accounts-draft.txt` | 账号导入框草稿 |
+| `apikeys-draft.txt` | API Key 导入框草稿 |
+
+均为 `600` 权限，已在 `.gitignore` 中排除。

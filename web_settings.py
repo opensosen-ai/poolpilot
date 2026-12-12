@@ -23,7 +23,8 @@ def settings_path(cfg: dict[str, Any]) -> Path:
     vault = cfg.get("vault_path")
     if vault:
         return Path(vault).parent / "web-settings.json"
-    return Path(__file__).resolve().parent / "web-settings.json"
+    # 与 poolpilot.default_vault_path() 保持一致：数据落在 data/ 子目录。
+    return Path(__file__).resolve().parent / "data" / "web-settings.json"
 
 
 def load(cfg: dict[str, Any]) -> dict[str, Any]:

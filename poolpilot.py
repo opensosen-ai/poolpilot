@@ -108,7 +108,9 @@ class AccountLine:
 
 
 def default_vault_path() -> str:
-    return str(ROOT / "accounts-vault.json")
+    # 数据统一放在 data/ 子目录：与 Docker 卷、systemd 的 ReadWritePaths
+    # 以及 .gitignore 的约定一致，避免凭据落在仓库根目录。
+    return str(ROOT / "data" / "accounts-vault.json")
 
 
 def account_to_record(account: AccountLine) -> dict[str, Any]:
