@@ -1,0 +1,31 @@
+[Unit]
+Description=PoolPilot web console
+Documentation=https://github.com/opensosen-ai/poolpilot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 按实际路径改：代码目录
+WorkingDirectory=/opt/poolpilot
+# 只用 venv 里的解释器，避免依赖系统 python 版本
+ExecStart=/opt/poolpilot/venv/bin/python /opt/poolpilot/poolpilot.py --serve --port 8901
+Environment=PYTHONUNBUFFERED=1
+Environment=POOLPILOT_WEB_HOST=127.0.0.1
+
+Restart=on-failure
+RestartSec=5
+
+# 控制台会写 data/ 下的凭据文件，用独立用户运行更安全
+User=poolpilot
+Group=poolpilot
+
+# 基础加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/poolpilot/data
+
+[Install]
+WantedBy=multi-user.target

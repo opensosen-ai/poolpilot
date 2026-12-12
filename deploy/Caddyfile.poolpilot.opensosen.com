@@ -6,10 +6,10 @@
 # 前置条件：
 #   1. DNS 把 poolpilot.opensosen.com 解析到这台服务器
 #   2. 服务器放行 80 / 443 端口（证书签发需要 80）
-#   3. poolpilot 容器已启动，且与 caddy 在同一 docker 网络
+#   3. poolpilot 服务已启动（systemd: systemctl status poolpilot）
 #
 # 生成 Basic Auth 密码哈希：
-#   docker exec <caddy容器> caddy hash-password --plaintext '你的密码'
+#   caddy hash-password --plaintext '你的密码'
 
 poolpilot.opensosen.com {
 	encode gzip
@@ -28,7 +28,7 @@ poolpilot.opensosen.com {
 	}
 
 	# 控制台是单页 + 轮询，禁用缓冲、放宽超时，避免长任务被代理掐断
-	reverse_proxy poolpilot-app:8901 {
+	reverse_proxy 127.0.0.1:8901 {
 		header_up X-Real-IP {client_ip}
 		header_up X-Forwarded-For {client_ip}
 		header_up X-Forwarded-Proto {scheme}
