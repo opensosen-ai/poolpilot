@@ -410,7 +410,7 @@ INDEX_HTML = r"""<!doctype html>
           <div class="card">
             <div class="card-title">HF API Key <span class="count">每行一个 key</span></div>
             <textarea id="hf_api_key_text" class="tall" spellcheck="false" autocomplete="off" placeholder="hf_aaaaaaaa&#10;hf_bbbbbbbb"></textarea>
-            <div class="hint">一行一个 API Key，会为每个 key 生成一个 sub2api <code>apikey</code> 账号，凭据写入 <code>base_url</code> + <code>api_key</code>。空行与 <code>#</code> 开头的行会被忽略；已存在的 key（按 base_url + api_key 匹配）只更新账号，不会重复创建。</div>
+            <div class="hint">一行一个 API Key，会为每个 key 生成一个 sub2api <code>apikey</code> 账号，凭据写入 <code>base_url</code> + <code>api_key</code>。空行与 <code>#</code> 开头的行会被忽略；导入成功后该行会自动从输入框移除，失败的行保留。已存在的 key（按 base_url + key 指纹匹配）只更新原账号，不会重复创建。</div>
           </div>
           <div class="card">
             <div class="section-label">账号设置</div>
@@ -472,7 +472,7 @@ INDEX_HTML = r"""<!doctype html>
           <div class="card">
             <div class="card-title">BOH API Key <span class="count">每行一个 key</span></div>
             <textarea id="boh_api_key_text" class="tall" spellcheck="false" autocomplete="off" placeholder="cpa_aaaaaaaa&#10;cpa_bbbbbbbb"></textarea>
-            <div class="hint">一行一个 API Key，会为每个 key 生成一个 sub2api <code>apikey</code> 账号，凭据写入 <code>base_url</code> + <code>api_key</code>。空行与 <code>#</code> 开头的行会被忽略；已存在的 key（按 base_url + api_key 匹配）只更新账号，不会重复创建。</div>
+            <div class="hint">一行一个 API Key，会为每个 key 生成一个 sub2api <code>apikey</code> 账号，凭据写入 <code>base_url</code> + <code>api_key</code>。空行与 <code>#</code> 开头的行会被忽略；导入成功后该行会自动从输入框移除，失败的行保留。已存在的 key（按 base_url + key 指纹匹配）只更新原账号，不会重复创建。</div>
           </div>
           <div class="card">
             <div class="section-label">账号设置</div>
@@ -691,6 +691,7 @@ function providerConfig(kind) {
     : { text: 'boh_api_key_text', base: 'boh_base_url', prefix: 'boh_prefix', mapping: 'boh_model_mapping' };
   return {
     ...basicConfig(),
+    api_key_kind: kind,
     api_key_text: $(ids.text).value,
     api_key_base_url: $(ids.base).value.trim(),
     api_key_platform: 'openai',
@@ -912,6 +913,10 @@ function renderProviderResults(kind, data) {
     : '<div class="empty">没有账号记录</div>';
   if (data.warnings && data.warnings.length) {
     $(cfg.results).insertAdjacentHTML('beforeend', `<div class="hint">已跳过：${escapeHtml(data.warnings.join('；'))}</div>`);
+  }
+  // 导入成功的 key 自动从输入框清除，只保留失败的行以便重试
+  if (data.remaining_text !== undefined) {
+    $(cfg.text).value = data.remaining_text;
   }
 }
 
@@ -1598,6 +1603,20 @@ class Handler(BaseHTTPRequestHandler):
                     }
                     for item in (response.get("results") or [])
                 ]
+                # 导入成功的 key 从输入框清除，只保留失败的行以便重试
+                failed_hashes = {
+                    str(item.get("key_hash") or "")
+                    for item in (response.get("results") or [])
+                    if not item.get("success") and item.get("key_hash")
+                }
+                remaining_text = core.remaining_api_key_text(payload.get("api_key_text") or "", failed_hashes)
+                kind = str(payload.get("api_key_kind") or "").strip().lower()
+                if kind not in ("hf", "boh"):
+                    kind = "hf" if "huggingface" in base_url.lower() else "boh"
+                if kind == "hf":
+                    settings_store.save_hf_draft(self.server.cfg, remaining_text)  # type: ignore[attr-defined]
+                else:
+                    settings_store.save_boh_draft(self.server.cfg, remaining_text)  # type: ignore[attr-defined]
                 self._json(200, {
                     "total": len(payloads),
                     "success": int(response.get("success") or 0),
@@ -1606,6 +1625,7 @@ class Handler(BaseHTTPRequestHandler):
                     "updated": int(response.get("updated") or 0),
                     "results": results,
                     "warnings": errors,
+                    "remaining_text": remaining_text,
                 })
             except Exception as exc:  # noqa: BLE001
                 self._json(500, {"error": str(exc)})

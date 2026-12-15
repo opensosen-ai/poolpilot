@@ -144,7 +144,10 @@ gpt-5.5-codex=gpt-5.1-codex
 - 账号名称按 `前缀-序号` 生成（如 `relay-1`、`relay-2`）；前缀留空时取 `base_url` 的主机名
 - 平台可选 `openai` / `anthropic` / `gemini` / `grok`
 - 空行与 `#` 开头的行忽略；同一批里重复的 key 自动去重
-- **已存在的 key 只更新不新建**：按 `base_url` + `api_key` 匹配，命中已有账号时更新凭据/分组等，保留原账号名称与 ID，不会重复建号
+- **导入成功后该行自动从输入框清除**，失败的行保留在输入框里以便重试
+- **已存在的 key 只更新不新建**：新账号会在 `extra.poolpilot_key_hash` 存一份 key 的 SHA256 指纹
+  （sub2api 列表接口会脱敏 `api_key`，无法直接比对明文），按 `base_url` + 指纹匹配，
+  命中已有账号时更新凭据/分组等，保留原账号名称与 ID，不会重复建号
 - 同样支持模型映射，写入每个账号的 `credentials.model_mapping`
 
 命令行等价参数：

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import random
@@ -677,10 +678,13 @@ class Sub2APIAdmin:
         accounts: list[dict[str, Any]] = []
         page = 1
         while True:
-            data = self._request(
-                "GET",
-                f"/api/v1/admin/accounts?page={page}&page_size=500&platform={platform}&type={account_type}&lite=1",
-            )
+            query = f"/api/v1/admin/accounts?page={page}&page_size=500"
+            if platform:
+                query += f"&platform={platform}"
+            if account_type:
+                query += f"&type={account_type}"
+            query += "&lite=1"
+            data = self._request("GET", query)
             if not isinstance(data, dict):
                 break
             items = data.get("items") or []
@@ -770,23 +774,31 @@ class Sub2APIAdmin:
         return self.list_accounts(platform="", account_type="apikey")
 
     @staticmethod
-    def _api_key_identity(credentials: dict[str, Any]) -> tuple[str, str] | None:
-        """从凭据里取 (base_url, api_key) 作为账号唯一标识。"""
-        api_key = str(credentials.get("api_key") or "").strip()
-        if not api_key:
-            return None
+    def _api_key_identity(credentials: dict[str, Any], extra: dict[str, Any] | None = None) -> tuple[str, str] | None:
+        """返回 (base_url, key 指纹) 作为账号唯一标识。
+
+        优先用 extra 里保存的指纹——sub2api 列表接口会把 credentials.api_key 脱敏剔除，
+        拿不到明文 key；没有指纹时（mock / 未脱敏响应 / 旧数据）再从 api_key 现算。
+        """
         base_url = str(credentials.get("base_url") or "").strip().rstrip("/").lower()
-        return base_url, api_key
+        fingerprint = str((extra or {}).get(API_KEY_HASH_EXTRA_KEY) or "").strip().lower()
+        if not fingerprint:
+            api_key = str(credentials.get("api_key") or "").strip()
+            if api_key:
+                fingerprint = api_key_fingerprint(api_key)
+        if not fingerprint:
+            return None
+        return base_url, fingerprint
 
     def import_api_key_accounts_dedup(
         self,
         payloads: list[dict[str, Any]],
         existing: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """导入 apikey 账号：base_url + api_key 已存在时只更新，不重复创建。
+        """导入 apikey 账号：base_url + key 指纹已存在时只更新，不重复创建。
 
         返回 {"total","success","failed","created","updated","skipped","results"}，
-        results 每项带 action = created / updated / skipped / failed。
+        results 每项带 action = created / updated / skipped / failed 和 key_hash。
         """
         if not payloads:
             return {"total": 0, "success": 0, "failed": 0, "created": 0, "updated": 0, "skipped": 0, "results": []}
@@ -794,7 +806,7 @@ class Sub2APIAdmin:
         pool = list(existing) if existing is not None else self.list_api_key_accounts()
         by_identity: dict[tuple[str, str], dict[str, Any]] = {}
         for account in pool:
-            identity = self._api_key_identity(account.get("credentials") or {})
+            identity = self._api_key_identity(account.get("credentials") or {}, account.get("extra") or {})
             if identity:
                 by_identity.setdefault(identity, account)
 
@@ -804,7 +816,8 @@ class Sub2APIAdmin:
 
         for payload in payloads:
             credentials = payload.get("credentials") or {}
-            identity = self._api_key_identity(credentials)
+            identity = self._api_key_identity(credentials, payload.get("extra") or {})
+            key_hash = identity[1] if identity else ""
             name = str(payload.get("name") or "")
             target = by_identity.get(identity) if identity else None
             if not target:
@@ -842,6 +855,7 @@ class Sub2APIAdmin:
                     "action": "updated",
                     "account_id": int(updated.get("id") or account_id),
                     "error": "",
+                    "key_hash": key_hash,
                 })
             except Exception as exc:  # noqa: BLE001
                 counts["failed"] += 1
@@ -851,6 +865,7 @@ class Sub2APIAdmin:
                     "action": "failed",
                     "account_id": account_id,
                     "error": f"更新已有账号失败：{exc}",
+                    "key_hash": key_hash,
                 })
 
         if to_create:
@@ -859,6 +874,7 @@ class Sub2APIAdmin:
             for payload in to_create:
                 item = by_name.get(str(payload.get("name") or ""))
                 ok = bool(item and item.get("success"))
+                identity = self._api_key_identity(payload.get("credentials") or {}, payload.get("extra") or {})
                 if ok:
                     counts["created"] += 1
                 else:
@@ -869,6 +885,7 @@ class Sub2APIAdmin:
                     "action": "created" if ok else "failed",
                     "account_id": (item or {}).get("id"),
                     "error": "" if ok else str((item or {}).get("error") or response.get("error") or "批量创建失败"),
+                    "key_hash": identity[1] if identity else "",
                 })
 
         return {
@@ -992,6 +1009,40 @@ def print_summary(results: list[AccountResult]) -> None:
     print("=" * 72)
 
 
+API_KEY_HASH_EXTRA_KEY = "poolpilot_key_hash"
+
+
+def api_key_fingerprint(api_key: str) -> str:
+    """API Key 的 SHA256 指纹。
+
+    sub2api 的账号列表接口会把 credentials.api_key 脱敏剔除，无法直接拿 key 比对，
+    因此在账号 extra 里存一份指纹用于去重（extra 会原样返回）。
+    """
+    return hashlib.sha256(str(api_key or "").strip().encode("utf-8")).hexdigest()
+
+
+def _extract_api_key(line: str) -> str:
+    """从一行输入里取出 API Key（去掉可选的 Bearer 前缀和首尾引号）。"""
+    parts = [item.strip() for item in FIELD_SPLIT_RE.split(line)]
+    key = parts[0].strip().strip('"').strip("'")
+    if key.lower().startswith("bearer "):
+        key = key[7:].strip()
+    return key
+
+
+def remaining_api_key_text(text: str, failed_hashes: set[str]) -> str:
+    """导入完成后保留「导入失败」的 key 的原始行，成功的行从输入框清除。"""
+    remaining: list[str] = []
+    for raw in str(text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        key = _extract_api_key(line)
+        if key and api_key_fingerprint(key) in failed_hashes:
+            remaining.append(raw)
+    return "\n".join(remaining)
+
+
 def parse_api_key_lines(text: str) -> tuple[list[str], list[str]]:
     """解析一行一个 API Key 的输入，返回 (keys, errors)。
 
@@ -1005,10 +1056,7 @@ def parse_api_key_lines(text: str) -> tuple[list[str], list[str]]:
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        parts = [item.strip() for item in FIELD_SPLIT_RE.split(line)]
-        key = parts[0].strip().strip('"').strip("'")
-        if key.lower().startswith("bearer "):
-            key = key[7:].strip()
+        key = _extract_api_key(line)
         if not key:
             errors.append(f"第 {index} 行：缺少 API Key")
             continue
@@ -1049,7 +1097,12 @@ def build_api_key_accounts(
             "platform": platform,
             "type": "apikey",
             "credentials": credentials,
-            "extra": {"import_source": "poolpilot", "last_refresh": now_iso()},
+            "extra": {
+                "import_source": "poolpilot",
+                "last_refresh": now_iso(),
+                # 列表接口不返回 api_key，用指纹做去重标识
+                API_KEY_HASH_EXTRA_KEY: api_key_fingerprint(key),
+            },
             "concurrency": concurrency,
             "priority": priority,
             "auto_pause_on_expired": True,
