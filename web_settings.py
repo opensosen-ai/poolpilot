@@ -121,6 +121,40 @@ def save_api_key_draft(cfg: dict[str, Any], text: str) -> None:
     _write_private(api_key_draft_path(cfg), str(text or ""))
 
 
+def hf_api_key_draft_path(cfg: dict[str, Any]) -> Path:
+    return settings_path(cfg).parent / "hf-apikeys-draft.txt"
+
+
+def _load_text(file: Path) -> str:
+    with _LOCK:
+        if not file.exists():
+            return ""
+        try:
+            return file.read_text(encoding="utf-8")
+        except Exception:
+            return ""
+
+
+def load_hf_draft(cfg: dict[str, Any]) -> str:
+    return _load_text(hf_api_key_draft_path(cfg))
+
+
+def save_hf_draft(cfg: dict[str, Any], text: str) -> None:
+    _write_private(hf_api_key_draft_path(cfg), str(text or ""))
+
+
+def boh_api_key_draft_path(cfg: dict[str, Any]) -> Path:
+    return settings_path(cfg).parent / "boh-apikeys-draft.txt"
+
+
+def load_boh_draft(cfg: dict[str, Any]) -> str:
+    return _load_text(boh_api_key_draft_path(cfg))
+
+
+def save_boh_draft(cfg: dict[str, Any], text: str) -> None:
+    _write_private(boh_api_key_draft_path(cfg), str(text or ""))
+
+
 def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:
     raw_group_ids = cfg.get("group_ids")
     if not isinstance(raw_group_ids, list):
@@ -142,8 +176,14 @@ def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:
         "proxy": cfg.get("proxy", ""),
         "concurrency": cfg.get("concurrency", 1),
         "model_mapping": cfg.get("model_mapping", ""),
-        "api_key_base_url": cfg.get("api_key_base_url", ""),
-        "api_key_platform": cfg.get("api_key_platform", "openai"),
-        "api_key_group_id": cfg.get("api_key_group_id", ""),
-        "api_key_prefix": cfg.get("api_key_prefix", ""),
+        # 新版按页签分别保存 HF / BOH 的配置；缺失时用 None 让前端套用默认值。
+        "hf_base_url": cfg.get("hf_base_url"),
+        "hf_prefix": cfg.get("hf_prefix"),
+        "hf_model_mapping": cfg.get("hf_model_mapping"),
+        "hf_group_id": cfg.get("hf_group_id", ""),
+        # 兼容旧版单份 api_key_* 配置：首次打开时迁移为 BOH 的默认值。
+        "boh_base_url": cfg.get("boh_base_url", cfg.get("api_key_base_url")),
+        "boh_prefix": cfg.get("boh_prefix", cfg.get("api_key_prefix")),
+        "boh_model_mapping": cfg.get("boh_model_mapping"),
+        "boh_group_id": cfg.get("boh_group_id", cfg.get("api_key_group_id", "")),
     }

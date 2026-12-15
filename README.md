@@ -132,7 +132,9 @@ gpt-5.5-codex=gpt-5.1-codex
 
 ### 7. API Key 账号导入
 
-控制台顶部有两个标签页：**账号导入**（邮箱/密码/2FA）和 **API Key**（上游中转 key）。「API Key」标签用于把一行一个的上游 API Key 导入成 sub2api 的 `apikey` 账号：
+控制台左侧是页签导航，共四个页签：**基础设置**（sub2api 地址与管理员凭据，下面三个页签共用）、**GPT 账号登录**（邮箱/密码/2FA）、**HF 密钥导入**（HuggingFace Router）和 **BOH 密钥导入**（Bohrium Model Gateway）。每个页签只显示自己的内容。
+
+「HF / BOH 密钥导入」页签用于把一行一个的上游 API Key 导入成 sub2api 的 `apikey` 账号：
 
 - **每行一个 key**，所有 key 共用一个 `base_url`
 - **供应商预设**：点「HuggingFace」或「Bohrium」一键填好 base_url、平台、前缀和模型映射，可再手动微调

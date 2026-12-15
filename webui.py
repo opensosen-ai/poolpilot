@@ -38,395 +38,516 @@ INDEX_HTML = r"""<!doctype html>
 <style>
   :root, :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg:#0a0f1e; --glow:#16234c;
-    --card:#111a2e; --field:#0c1526; --panel:#0d1729;
-    --line:#22304f; --line-soft:#1b2740;
-    --text:#e8edf8; --muted:#8b9bbd; --faint:#5f6d8c;
-    --accent:#4f8cff; --accent2:#7b61ff;
+    --bg:#070b16; --sidebar:#0a1020; --sidebar-line:#18223a;
+    --card:#0f172b; --field:#0a1324; --field-hover:#0d172c; --panel:#0c1526;
+    --line:#1d2a47; --line-soft:#16203a;
+    --text:#e9eefb; --muted:#8a9ab9; --faint:#5a6a8a;
+    --accent:#4f8cff; --accent2:#7b61ff; --accent-soft:rgba(79,140,255,.16);
     --ok:#36d399; --bad:#ff6b6b; --warn:#f6c453;
-    --shadow:0 14px 34px rgba(0,0,0,.36);
+    --shadow:0 16px 40px rgba(0,0,0,.38);
   }
   :root[data-theme="light"] {
     color-scheme: light;
-    --bg:#f3f6fc; --glow:#e4ebfb;
-    --card:#ffffff; --field:#f7f9fd; --panel:#f8fafd;
-    --line:#e3e9f3; --line-soft:#eef2f9;
-    --text:#141b2d; --muted:#5f6c86; --faint:#98a4bb;
-    --accent:#3b76f6; --accent2:#6d4ff0;
-    --ok:#0f9d63; --bad:#dd4a4a; --warn:#b0761c;
-    --shadow:0 10px 26px rgba(23,38,74,.09);
+    --bg:#f2f5fb; --sidebar:#ffffff; --sidebar-line:#e4e9f3;
+    --card:#ffffff; --field:#f5f8fd; --field-hover:#eef3fb; --panel:#f7f9fd;
+    --line:#e1e7f2; --line-soft:#eef2f9;
+    --text:#131a2c; --muted:#5b6883; --faint:#95a1b8;
+    --accent:#3b76f6; --accent2:#6d4ff0; --accent-soft:rgba(59,118,246,.13);
+    --ok:#0d9b60; --bad:#dd4a4a; --warn:#a86f16;
+    --shadow:0 12px 30px rgba(20,35,70,.08);
   }
   * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
   body {
     margin:0; font-size:14px; line-height:1.5; color:var(--text);
     font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     background: var(--bg);
-    background-image: radial-gradient(1200px 540px at 50% -12%, var(--glow), transparent 70%);
+    background-image: radial-gradient(1100px 520px at 60% -10%, var(--accent-soft), transparent 70%);
     background-attachment: fixed;
     transition: background-color .25s ease, color .25s ease;
   }
-  .app { max-width: 1240px; margin: 0 auto; padding: 22px 20px 72px; }
+  [hidden] { display:none !important; }
+  button { font:inherit; cursor:pointer; }
+  code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size:12px; background:var(--field); border:1px solid var(--line-soft); padding:1px 5px; border-radius:5px; }
 
-  /* ---------- topbar ---------- */
-  .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:20px; }
-  .brand { display:flex; align-items:center; gap:12px; }
+  /* ---------- shell ---------- */
+  .shell { display:grid; grid-template-columns: 236px minmax(0,1fr); min-height:100vh; }
+  .sidebar {
+    position:sticky; top:0; height:100vh; display:flex; flex-direction:column; gap:16px;
+    padding:20px 14px 16px; background:var(--sidebar); border-right:1px solid var(--sidebar-line);
+    transition: background-color .25s ease, border-color .25s ease;
+  }
+  .brand { display:flex; align-items:center; gap:11px; padding:2px 6px; }
   .logo {
-    width:40px; height:40px; border-radius:12px; display:grid; place-items:center;
-    background: linear-gradient(135deg, var(--accent), var(--accent2));
-    color:#fff; font-weight:800; font-size:19px;
-    box-shadow: 0 6px 18px rgba(79,140,255,.34);
+    width:38px; height:38px; border-radius:11px; display:grid; place-items:center; flex:none;
+    background:linear-gradient(135deg, var(--accent), var(--accent2));
+    color:#fff; font-weight:800; font-size:18px; box-shadow:0 6px 16px rgba(79,140,255,.32);
   }
-  .brand h1 { font-size:18px; margin:0; font-weight:700; letter-spacing:.2px; }
-  .brand .tagline { font-size:12px; color:var(--muted); margin-top:2px; }
+  .brand h1 { font-size:16px; line-height:1.2; margin:0; font-weight:700; letter-spacing:.2px; }
+  .brand span { font-size:11.5px; color:var(--muted); }
 
-  /* ---------- tabs ---------- */
-  .tabs { display:inline-flex; gap:4px; padding:4px; margin-bottom:18px; background:var(--card); border:1px solid var(--line); border-radius:13px; }
-  .tab {
-    border:0; background:transparent; color:var(--muted); font:inherit; font-weight:600;
-    font-size:13.5px; padding:9px 22px; border-radius:9px; cursor:pointer;
-    transition: background .18s ease, color .18s ease;
+  .nav { display:flex; flex-direction:column; gap:4px; flex:1; }
+  .nav-item {
+    display:flex; align-items:center; gap:10px; width:100%; padding:10px 11px;
+    border:0; border-radius:10px; background:transparent; color:var(--muted);
+    font-weight:600; font-size:13.5px; text-align:left;
+    transition: background .16s ease, color .16s ease;
   }
-  .tab:hover { color:var(--text); }
-  .tab.active { background: linear-gradient(135deg, var(--accent), var(--accent2)); color:#fff; box-shadow: 0 4px 14px rgba(79,140,255,.28); }
+  .nav-item:hover { background:var(--panel); color:var(--text); }
+  .nav-item.active {
+    background:linear-gradient(135deg, var(--accent), var(--accent2));
+    color:#fff; box-shadow:0 6px 16px rgba(79,140,255,.28);
+  }
+  .nav-ico {
+    width:22px; height:22px; border-radius:7px; display:grid; place-items:center; flex:none;
+    background:var(--field); border:1px solid var(--line);
+    font-size:8.5px; font-weight:800; letter-spacing:.2px; color:var(--muted);
+  }
+  .nav-ico svg { width:13px; height:13px; }
+  .nav-item.active .nav-ico { background:rgba(255,255,255,.2); border-color:rgba(255,255,255,.26); color:#fff; }
+  .nav-text { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  .sidebar-foot { display:flex; align-items:center; gap:8px; }
+  .site-chip {
+    flex:1; min-width:0; font-size:11.5px; color:var(--muted); background:var(--field);
+    border:1px solid var(--line); border-radius:9px; padding:8px 10px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+
+  /* ---------- main ---------- */
+  .main { min-width:0; padding:26px 30px 64px; }
+  .main-inner { max-width:1160px; margin:0 auto; }
+  .page-head { margin-bottom:18px; }
+  .page-head h2 { margin:0 0 4px; font-size:20px; font-weight:700; letter-spacing:.2px; }
+  .page-head p { margin:0; color:var(--muted); font-size:13px; }
+
+  .panel > * + * { margin-top:16px; }
+  .grid { display:grid; grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr); gap:16px; align-items:start; }
+  .grid.even { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+  @media (max-width:1050px) { .grid, .grid.even { grid-template-columns:1fr; } }
+  .stack { display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start; }
+  @media (max-width:1050px) { .stack { grid-template-columns:1fr; } }
 
   /* ---------- cards ---------- */
-  .card { background:var(--card); border:1px solid var(--line); border-radius:15px; padding:18px; box-shadow:var(--shadow); transition: background-color .25s ease, border-color .25s ease; }
-  .card + .card { margin-top:16px; }
+  .card {
+    background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px;
+    box-shadow:var(--shadow); transition: background-color .25s ease, border-color .25s ease;
+  }
   .card-title { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13.5px; font-weight:700; margin:0 0 14px; }
   .card-title .count { color:var(--muted); font-weight:500; font-size:12px; }
   .section-label { display:flex; align-items:center; gap:8px; font-size:11px; font-weight:700; letter-spacing:.9px; text-transform:uppercase; color:var(--faint); margin:0 0 12px; }
   .section-label::after { content:""; flex:1; height:1px; background:var(--line-soft); }
 
-  .grid { display:grid; grid-template-columns: 1.15fr .85fr; gap:16px; align-items:start; }
-  @media (max-width: 940px) { .grid { grid-template-columns: 1fr; } }
-  .stack { display:grid; grid-template-columns: 1fr 1fr; gap:16px; margin-top:16px; align-items:start; }
-  @media (max-width: 940px) { .stack { grid-template-columns: 1fr; } }
-  .scroll-y { max-height: 330px; overflow-y: auto; }
-
   /* ---------- form ---------- */
-  label { display:block; font-size:12px; color:var(--muted); margin: 14px 0 6px; font-weight:500; }
+  label { display:block; font-size:12px; color:var(--muted); margin:14px 0 6px; font-weight:500; }
   label:first-child { margin-top:0; }
-  input, textarea, select {
+  input, textarea {
     width:100%; background:var(--field); color:var(--text);
     border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:inherit; font-size:13.5px;
-    transition: border-color .15s ease, box-shadow .15s ease, background-color .25s ease;
+    transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
   }
-  input:focus, textarea:focus, select:focus { outline:0; border-color:var(--accent); box-shadow:0 0 0 3px rgba(79,140,255,.16); }
+  input:hover, textarea:hover { border-color:var(--faint); }
+  input:focus, textarea:focus { outline:0; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); background:var(--field-hover); }
   input::placeholder, textarea::placeholder { color:var(--faint); }
-  textarea { min-height: 240px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size:13px; line-height:1.6; }
-  textarea.tall { min-height: 420px; }
-  textarea.short { min-height: 104px; }
-  .row { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
-  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  textarea { min-height:180px; resize:vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size:13px; line-height:1.6; }
+  textarea.tall { min-height: clamp(260px, 46vh, 520px); }
+  textarea.short { min-height:100px; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:560px) { .row { grid-template-columns:1fr; } }
+  .readonly-pill {
+    display:flex; align-items:center; height:41px; padding:0 12px;
+    background:var(--panel); border:1px solid var(--line-soft); border-radius:10px;
+    color:var(--muted); font-size:13px;
+  }
 
   /* ---------- buttons ---------- */
-  button { font:inherit; cursor:pointer; }
   .btn {
     display:inline-flex; align-items:center; justify-content:center; gap:7px;
-    width:100%; margin-top:16px; padding:12px 16px; border:0; border-radius:11px;
-    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    width:100%; margin-top:16px; padding:11px 16px; border:0; border-radius:10px;
+    background:linear-gradient(135deg, var(--accent), var(--accent2));
     color:#fff; font-weight:700; font-size:14px;
-    transition: filter .15s ease, transform .05s ease, opacity .15s ease;
+    transition: filter .15s ease, transform .05s ease, opacity .15s ease, border-color .15s ease, color .15s ease;
   }
-  .btn:hover:not(:disabled) { filter:brightness(1.07); }
-  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:hover:not(:disabled) { filter:brightness(1.08); }
+  .btn:active:not(:disabled) { transform:translateY(1px); }
   .btn:disabled { opacity:.5; cursor:not-allowed; }
   .btn.ghost { background:var(--field); color:var(--text); border:1px solid var(--line); font-weight:600; }
-  .btn.ok { background: linear-gradient(135deg,#2d7d5f,#36b37e); }
-  .btn-sm { width:auto; margin:0; padding:7px 13px; font-size:12.5px; border-radius:9px; }
+  .btn.ghost:hover:not(:disabled) { border-color:var(--accent); color:var(--accent); filter:none; }
+  .btn.ok { background:linear-gradient(135deg,#2d7d5f,#36b37e); }
+  .btn-sm { width:auto; margin:0; padding:7px 12px; font-size:12.5px; border-radius:9px; }
+  .btn-row { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+  .btn-row .btn { margin-top:0; flex:1; min-width:120px; }
   .icon-btn {
-    width:38px; height:38px; display:grid; place-items:center; padding:0;
-    background:var(--card); border:1px solid var(--line); border-radius:11px;
-    color:var(--muted); font-size:16px; transition: color .15s, border-color .15s, background-color .25s;
+    width:36px; height:36px; display:grid; place-items:center; padding:0; flex:none;
+    background:var(--field); border:1px solid var(--line); border-radius:10px;
+    color:var(--muted); font-size:15px; transition:color .15s, border-color .15s;
   }
   .icon-btn:hover { color:var(--text); border-color:var(--accent); }
 
-  /* ---------- misc ---------- */
-  .hint { color:var(--muted); font-size:12px; margin-top:10px; line-height:1.65; }
-  .status { font-size:13px; color:var(--muted); margin: 0 0 12px; }
-  .summary { display:flex; gap:8px; flex-wrap: wrap; margin-bottom: 14px; }
-  .pill { padding:6px 12px; border-radius:999px; background:var(--field); border:1px solid var(--line); font-size:12px; font-weight:600; }
-  .pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
-  .pill.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--line)); }
-  .ok { color: var(--ok); }
-  .bad { color: var(--bad); }
-  .skip { color: var(--warn); }
-
-  table { width:100%; border-collapse: collapse; font-size:12.5px; }
-  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line-soft); vertical-align: top; }
-  th { color:var(--faint); font-weight:600; font-size:11px; letter-spacing:.5px; text-transform:uppercase; }
-  tbody tr:last-child td { border-bottom:0; }
-  tbody tr:hover td { background: var(--panel); }
-
-  pre { background:var(--field); border:1px solid var(--line); border-radius:11px; padding:14px; overflow:auto; font-size:12.5px; margin:0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; line-height:1.65; }
-
-  /* ---------- multi-select ---------- */
-  .multi-select { position:relative; flex:1; }
-  .multi-trigger { width:100%; margin-top:0; padding:10px 12px; text-align:left; background:var(--field); border:1px solid var(--line); color:var(--text); border-radius:10px; font-weight:500; font-size:13.5px; }
-  .multi-trigger:hover { border-color:var(--accent); }
-  .multi-panel { position:absolute; z-index:20; left:0; right:0; top:calc(100% + 6px); background:var(--card); border:1px solid var(--line); border-radius:11px; max-height:250px; overflow:auto; padding:6px; box-shadow:var(--shadow); }
-  .multi-option { display:flex; align-items:center; gap:9px; padding:9px; border-radius:8px; color:var(--text); font-size:13px; cursor:pointer; }
-  .multi-option:hover { background:var(--panel); }
-  .multi-option input { width:auto; accent-color:var(--accent); }
+  /* ---------- group dropdown ---------- */
+  .dd-wrap { display:flex; gap:8px; align-items:center; }
+  .dd { position:relative; flex:1; min-width:0; }
+  .dd-trigger {
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    width:100%; padding:10px 12px; border-radius:10px;
+    background:var(--field); border:1px solid var(--line); color:var(--text);
+    font-size:13.5px; font-weight:500; text-align:left;
+    transition:border-color .15s ease;
+  }
+  .dd-trigger:hover { border-color:var(--accent); }
+  .dd-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dd-label.placeholder { color:var(--faint); }
+  .dd-caret {
+    width:6px; height:6px; flex:none;
+    border-right:1.6px solid var(--muted); border-bottom:1.6px solid var(--muted);
+    transform:rotate(45deg) translateY(-2px); transition:transform .15s ease;
+  }
+  .dd-trigger[aria-expanded="true"] .dd-caret { transform:rotate(-135deg) translateY(-2px); }
+  .dd-panel {
+    position:absolute; z-index:30; left:0; right:0; top:calc(100% + 6px);
+    background:var(--card); border:1px solid var(--line); border-radius:11px;
+    box-shadow:var(--shadow); padding:6px;
+  }
+  .dd-search { margin:0 0 4px; padding:8px 10px; font-size:12.5px; }
+  .dd-options { max-height:230px; overflow:auto; }
+  .dd-option { display:flex; align-items:center; gap:9px; padding:8px 9px; border-radius:8px; font-size:13px; color:var(--text); cursor:pointer; }
+  .dd-option:hover { background:var(--panel); }
+  .dd-option input { width:auto; accent-color:var(--accent); margin:0; }
+  .dd-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dd-tag { font-size:10.5px; color:var(--muted); background:var(--field); border:1px solid var(--line-soft); padding:1px 6px; border-radius:6px; flex:none; }
+  .dd-empty { color:var(--faint); font-size:12.5px; padding:10px; text-align:center; }
   .multi-hint { color:var(--faint); font-size:11px; margin-top:6px; }
 
   /* ---------- checkbox rows ---------- */
-  .check { display:flex; align-items:center; gap:9px; margin-top:10px; font-size:13px; color:var(--text); cursor:pointer; }
-  .check input { width:auto; accent-color:var(--accent); }
+  .check { display:flex; align-items:center; gap:9px; margin:10px 0 0; font-size:13px; color:var(--text); cursor:pointer; font-weight:500; }
+  .check input { width:auto; accent-color:var(--accent); margin:0; }
   .check span { color:var(--text); }
 
-  /* ---------- misc states ---------- */
-  .empty { color:var(--faint); font-size:13px; padding:16px; text-align:center; border:1px dashed var(--line); border-radius:11px; }
+  /* ---------- misc ---------- */
+  .hint { color:var(--muted); font-size:12px; margin-top:10px; line-height:1.65; }
+  .status { font-size:13px; color:var(--muted); margin:0 0 12px; }
+  .summary { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+  .pill { padding:5px 11px; border-radius:999px; background:var(--field); border:1px solid var(--line); font-size:12px; font-weight:600; }
+  .pill.ok { color:var(--ok); border-color:color-mix(in srgb, var(--ok) 40%, var(--line)); }
+  .pill.bad { color:var(--bad); border-color:color-mix(in srgb, var(--bad) 40%, var(--line)); }
+  .ok { color:var(--ok); }
+  .bad { color:var(--bad); }
+  .skip { color:var(--warn); }
+  .table-wrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line-soft); vertical-align:top; }
+  th { color:var(--faint); font-weight:600; font-size:11px; letter-spacing:.5px; text-transform:uppercase; white-space:nowrap; }
+  tbody tr:last-child td { border-bottom:0; }
+  tbody tr:hover td { background:var(--panel); }
+  .empty { color:var(--faint); font-size:13px; padding:18px; text-align:center; border:1px dashed var(--line); border-radius:11px; }
+  .scroll-y { max-height:330px; overflow:auto; }
   .key-out { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
   .key-out .card-title { margin:0; }
   .field-inline { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
-  .field-inline > div { flex:1; min-width:150px; }
-  .field-inline label { margin-top:0; }
-  .field-inline .btn { width:auto; margin-top:0; padding:11px 22px; }
+  .field-inline .btn { width:auto; margin-top:0; padding:10px 18px; }
   .field-inline .check { margin:0; }
   .field-inline .num { width:78px; }
   .field-inline .unit { color:var(--muted); font-size:13px; }
 
-  /* ---------- provider presets ---------- */
-  .preset-row { display:flex; gap:8px; flex-wrap:wrap; }
-  .preset {
-    width:auto; margin:0; padding:8px 14px; border-radius:10px;
-    background:var(--field); border:1px solid var(--line); color:var(--text);
-    font:inherit; font-size:12.5px; font-weight:600;
-    transition: border-color .15s, background-color .15s, color .15s;
+  /* ---------- responsive ---------- */
+  @media (max-width:900px) {
+    .shell { display:block; }
+    .sidebar {
+      position:sticky; top:0; z-index:40; height:auto; flex-direction:row; align-items:center;
+      gap:10px; padding:10px 12px; border-right:0; border-bottom:1px solid var(--sidebar-line);
+    }
+    .brand { padding:0; }
+    .brand > div:not(.logo) { display:none; }
+    .nav { flex-direction:row; overflow-x:auto; gap:6px; margin:0; flex:1; scrollbar-width:none; }
+    .nav::-webkit-scrollbar { display:none; }
+    .nav-item { width:auto; padding:8px 11px; white-space:nowrap; font-size:13px; }
+    .sidebar-foot { flex:none; }
+    .site-chip { display:none; }
+    .main { padding:18px 14px 56px; }
   }
-  .preset:hover { border-color:var(--accent); color:var(--accent); }
-  .preset.active { background: linear-gradient(135deg, var(--accent), var(--accent2)); border-color:transparent; color:#fff; }
 </style>
 </head>
 <body>
-<div class="app">
-  <div class="topbar">
+<div class="shell">
+  <aside class="sidebar">
     <div class="brand">
       <div class="logo">P</div>
-      <div>
-        <h1>PoolPilot 控制台</h1>
-        <div class="tagline">ChatGPT 账号批量接入 sub2api 号池</div>
+      <div class="brand-text">
+        <h1>PoolPilot</h1>
+        <span>号池控制台</span>
       </div>
     </div>
-    <button id="theme_toggle" class="icon-btn" type="button" title="切换浅色 / 深色">🌙</button>
-  </div>
+    <nav class="nav" role="tablist" aria-label="功能导航">
+      <button class="nav-item active" data-tab="basic" type="button" role="tab" aria-selected="true">
+        <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.2"/><circle cx="8.5" cy="17" r="2.2"/></svg></span>
+        <span class="nav-text">基础设置</span>
+      </button>
+      <button class="nav-item" data-tab="gpt" type="button" role="tab" aria-selected="false">
+        <span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c1.2-3.3 3.9-4.9 7-4.9s5.8 1.6 7 4.9"/></svg></span>
+        <span class="nav-text">GPT 账号登录</span>
+      </button>
+      <button class="nav-item" data-tab="hf" type="button" role="tab" aria-selected="false">
+        <span class="nav-ico">HF</span>
+        <span class="nav-text">HF 密钥导入</span>
+      </button>
+      <button class="nav-item" data-tab="boh" type="button" role="tab" aria-selected="false">
+        <span class="nav-ico">BOH</span>
+        <span class="nav-text">BOH 密钥导入</span>
+      </button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="site-chip" id="site_indicator">未配置站点</div>
+      <button id="theme_toggle" class="icon-btn" type="button" title="切换浅色 / 深色">☀</button>
+    </div>
+  </aside>
 
-  <div class="tabs" role="tablist">
-    <button class="tab active" data-tab="import" type="button" role="tab">账号导入</button>
-    <button class="tab" data-tab="keys" type="button" role="tab">API Key</button>
-  </div>
+  <main class="main">
+    <div class="main-inner">
 
-  <!-- ============ 模式一：账号导入 ============ -->
-  <section id="panel-import" class="tab-panel">
-    <div class="grid">
-      <div class="card">
-        <div class="card-title">账号列表 <span class="count">每行：邮箱----密码----2FA密钥[----代理]</span></div>
-        <textarea id="accounts" class="tall" spellcheck="false" autocomplete="off"></textarea>
-        <div class="hint">2FA 填长期密钥（base32），不是 6 位动态码；密码含连续 4 个短横线时请用 <code>|</code> 分隔。内容会持久化到服务器本地，导入成功的行自动移除，失败的行保留以便重试。</div>
-      </div>
-      <div class="card">
-        <div class="section-label">sub2api 连接</div>
-        <label>站点地址</label>
-        <input id="site" placeholder="http://127.0.0.1:8080">
-        <label>管理员 API Key（x-api-key，可留空）</label>
-        <input id="admin_key" type="password" autocomplete="new-password" placeholder="admin-...">
-        <div class="row">
-          <div><label>管理员邮箱（无 API Key 时使用）</label><input id="admin_email" autocomplete="off" placeholder="admin@example.com"></div>
-          <div><label>管理员密码</label><input id="admin_password" type="password" autocomplete="new-password" placeholder="留空沿用已保存密码"></div>
+      <!-- ============ 基础设置 ============ -->
+      <section id="panel-basic" class="panel">
+        <header class="page-head">
+          <h2>基础设置</h2>
+          <p>配置 sub2api 站点地址与管理员凭据，下面的导入功能共用这套连接。</p>
+        </header>
+        <div class="grid even">
+          <div class="card">
+            <div class="card-title">sub2api 连接</div>
+            <label for="site">站点地址</label>
+            <input id="site" placeholder="http://127.0.0.1:8080" autocomplete="off">
+            <label for="admin_key">管理员 API Key（x-api-key，可留空）</label>
+            <input id="admin_key" type="password" autocomplete="new-password" placeholder="admin-...">
+            <div class="row">
+              <div><label for="admin_email">管理员邮箱（无 API Key 时使用）</label><input id="admin_email" autocomplete="off" placeholder="admin@example.com"></div>
+              <div><label for="admin_password">管理员密码</label><input id="admin_password" type="password" autocomplete="new-password" placeholder="留空沿用已保存密码"></div>
+            </div>
+            <div class="hint">管理员 API Key 与邮箱/密码二选一即可；密码保存后不会回显到页面。</div>
+          </div>
+          <div class="card">
+            <div class="card-title">网络与默认值</div>
+            <label for="proxy">全局代理（可选）</label>
+            <input id="proxy" placeholder="http://user:pass@host:port">
+            <div class="row">
+              <div><label for="concurrency">默认并发</label><input id="concurrency" type="number" min="1" max="10" value="2"></div>
+            </div>
+            <div class="hint">并发用于账号登录与 401 重登；代理会用于 OpenAI 登录和密钥余额查询。</div>
+            <button id="save_settings" type="button" class="btn ok">保存配置到本地</button>
+            <div class="hint" id="save_status">配置会保存到服务器本地 <code>data/web-settings.json</code>，下次打开自动恢复。</div>
+          </div>
         </div>
+      </section>
 
-        <div class="section-label" style="margin-top:20px">导入设置</div>
-        <div class="row">
-          <div>
+      <!-- ============ GPT 账号登录 ============ -->
+      <section id="panel-gpt" class="panel" hidden>
+        <header class="page-head">
+          <h2>GPT 账号登录</h2>
+          <p>每行一个账号，自动换取 OpenAI OAuth token 并写入 sub2api 号池。</p>
+        </header>
+        <div class="grid">
+          <div class="card">
+            <div class="card-title">账号列表 <span class="count">每行：邮箱----密码----2FA密钥[----代理]</span></div>
+            <textarea id="accounts" class="tall" spellcheck="false" autocomplete="off" placeholder="user@example.com----password----JBSWY3DPEHPK3PXP"></textarea>
+            <div class="hint">2FA 填长期密钥（base32），不是 6 位动态码；密码含连续 4 个短横线时请用 <code>|</code> 分隔。内容会持久化到服务器本地，导入成功的行自动移除，失败的行保留以便重试。</div>
+          </div>
+          <div class="card">
+            <div class="section-label">导入设置</div>
             <label>导入分组</label>
-            <div style="display:flex;gap:8px;align-items:center">
-              <div class="multi-select" id="group_multiselect">
-                <button id="group_trigger" type="button" class="multi-trigger">请选择分组</button>
-                <div id="group_panel" class="multi-panel" hidden>
-                  <div id="group_options"></div>
+            <div class="dd-wrap">
+              <div class="dd">
+                <button id="group_trigger" type="button" class="dd-trigger" aria-expanded="false"><span class="dd-label placeholder">请选择分组</span><span class="dd-caret"></span></button>
+                <div id="group_panel" class="dd-panel" hidden>
+                  <input id="group_search" class="dd-search" placeholder="筛选分组…" autocomplete="off">
+                  <div id="group_options" class="dd-options"></div>
                 </div>
               </div>
               <button id="load_groups" type="button" class="btn ghost btn-sm">获取分组</button>
             </div>
-            <div class="multi-hint">下拉多选，最多同时选择 2 个分组</div>
+            <div class="multi-hint">下拉多选，最多同时选择 2 个分组；留空使用站点默认分组。</div>
+            <label for="model_mapping">模型映射（可选，每行一条：请求模型=上游模型）</label>
+            <textarea id="model_mapping" class="short" spellcheck="false" autocomplete="off" placeholder="gpt-5.5=gpt-5.1-codex&#10;gpt-5.5-codex=gpt-5.1-codex"></textarea>
+            <div class="hint">写入导入账号的 <code>credentials.model_mapping</code>：左边是客户端请求的模型名，右边是实际发往上游的模型名。</div>
+            <label class="check"><input id="update_existing" type="checkbox"> <span>已存在同邮箱时更新原账号</span></label>
+            <label class="check"><input id="all_workspaces" type="checkbox"> <span>Team 账号导入所有空间</span></label>
+            <label class="check"><input id="skip_personal" type="checkbox"> <span>只导入空间账号（跳过个人空间）</span></label>
+            <button id="start" class="btn">开始导入</button>
           </div>
-          <div><label>并发</label><input id="concurrency" type="number" min="1" max="10" value="2"></div>
         </div>
-        <label>全局代理（可选）</label>
-        <input id="proxy" placeholder="http://user:pass@host:port">
-        <label>模型映射（可选，每行一条：请求模型=上游模型）</label>
-        <textarea id="model_mapping" class="short" spellcheck="false" autocomplete="off" placeholder="gpt-5.5=gpt-5.1-codex&#10;gpt-5.5-codex=gpt-5.1-codex"></textarea>
-        <div class="hint">写入导入账号的 <code>credentials.model_mapping</code>：左边是客户端请求的模型名，右边是实际发往上游的模型名。</div>
-
-        <label class="check"><input id="update_existing" type="checkbox"> <span>已存在同邮箱时更新原账号</span></label>
-        <label class="check"><input id="all_workspaces" type="checkbox"> <span>Team 账号导入所有空间</span></label>
-        <label class="check"><input id="skip_personal" type="checkbox"> <span>只导入空间账号（跳过个人空间）</span></label>
-
-        <button id="save_settings" type="button" class="btn ok">保存配置到本地</button>
-        <button id="start" class="btn">开始导入</button>
-        <div class="hint">配置保存到服务器本地 <code>data/web-settings.json</code>，下次打开自动恢复；管理员密码不会回显到页面。</div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">导入结果 <span class="count" id="status">等待任务…</span></div>
-      <div class="summary" id="summary"></div>
-      <div id="results"><div class="empty">尚未运行导入任务</div></div>
-    </div>
-  </section>
-
-  <!-- ============ 模式二：API Key 账号导入 ============ -->
-  <section id="panel-keys" class="tab-panel" hidden>
-    <div class="grid">
-      <div class="card">
-        <div class="card-title">API Key 账号 <span class="count">每行一个 key，共用一个 base_url</span></div>
-        <textarea id="api_key_text" class="tall" spellcheck="false" autocomplete="off" placeholder="sk-aaaaaaaa&#10;sk-bbbbbbbb&#10;sk-cccccccc"></textarea>
-        <div class="hint">一行一个 API Key，会为每个 key 生成一个 sub2api <code>apikey</code> 账号，凭据写入 <code>base_url</code> + <code>api_key</code>。空行与 <code>#</code> 开头的行会被忽略；已存在的 key（按 base_url + api_key 匹配）只更新账号，不会重复创建。</div>
-      </div>
-      <div class="card">
-        <div class="section-label">快速预设</div>
-        <div id="preset_row" class="preset-row"></div>
-        <div class="hint" style="margin-top:8px">点一个预设会一键填好下面的 base_url、平台和模型映射，可再手动微调。</div>
-
-        <div class="section-label" style="margin-top:20px">账号设置</div>
-        <label>base_url（所有 key 共用）</label>
-        <input id="api_key_base_url" placeholder="https://relay.example.com/v1">
-        <div class="row">
-          <div>
-            <label>平台</label>
-            <select id="api_key_platform">
-              <option value="openai">openai</option>
-              <option value="anthropic">anthropic</option>
-              <option value="gemini">gemini</option>
-              <option value="grok">grok</option>
-            </select>
+        <div class="card">
+          <div class="card-title">导入结果 <span class="count" id="status">等待任务…</span></div>
+          <div class="summary" id="summary"></div>
+          <div id="results" class="table-wrap"><div class="empty">尚未运行导入任务</div></div>
+        </div>
+        <div class="stack">
+          <div class="card">
+            <div class="card-title">本地账号库 <span class="count">勾选后可一键重新登录</span></div>
+            <div id="vault" class="scroll-y"><div class="empty">暂无已保存账号</div></div>
+            <button id="relogin" class="btn ghost" style="margin-top:14px">重新登录选中账号</button>
           </div>
-          <div><label>账号名称前缀</label><input id="api_key_prefix" placeholder="留空用 base_url 主机名"></div>
-        </div>
-        <div class="hint">名称生成规则：<code>前缀-序号</code>，如 <code>relay-1</code>、<code>relay-2</code>。留空前缀时取 base_url 的主机名。</div>
-        <label>模型映射（可选，每行一条：请求模型=上游模型）</label>
-        <textarea id="api_key_model_mapping" class="short" spellcheck="false" autocomplete="off" placeholder="gpt-5.5=gpt-5.1-codex"></textarea>
-
-        <div class="section-label" style="margin-top:20px">导入目标</div>
-        <label>导入分组</label>
-        <div style="display:flex;gap:8px;align-items:center">
-          <div class="multi-select" id="api_key_group_multiselect">
-            <button id="api_key_group_trigger" type="button" class="multi-trigger">请选择分组</button>
-            <div id="api_key_group_panel" class="multi-panel" hidden>
-              <div id="api_key_group_options"></div>
+          <div class="card">
+            <div class="card-title">sub2api 当前 OpenAI OAuth 账号
+              <button id="refresh_accounts" type="button" class="btn ghost btn-sm">刷新列表</button>
+            </div>
+            <div id="accounts_table" class="scroll-y table-wrap"><div class="empty">点击「刷新列表」读取账号</div></div>
+            <div class="status" id="scan_status" style="margin-top:14px">401 扫描：未运行</div>
+            <div class="field-inline">
+              <button id="scan401" class="btn">扫描并重登 401 账号</button>
+              <label class="check"><input id="auto_scan" type="checkbox"> <span>定期扫描</span></label>
+              <span class="unit">每</span>
+              <input id="scan_interval" class="num" type="number" min="1" max="1440" value="10">
+              <span class="unit">分钟</span>
             </div>
           </div>
-          <button id="load_api_key_groups" type="button" class="btn ghost btn-sm">获取分组</button>
         </div>
-        <div class="multi-hint">留空则使用站点默认分组（gpt-free / 唯一分组）。</div>
+      </section>
 
-        <button id="import_api_keys" class="btn">导入 API Key 账号</button>
-        <button id="fetch_models" type="button" class="btn ghost">获取支持模型</button>
-        <button id="check_balance" type="button" class="btn ghost">查询余额（HuggingFace）</button>
-        <div class="hint">使用页面上填写的站点地址与管理员凭据；站点、平台、分组等会一并保存到本地。</div>
-      </div>
-    </div>
-
-    <div class="card" id="models_card" hidden>
-      <div class="key-out">
-        <div class="card-title">支持的模型 <span class="count" id="models_meta"></span></div>
-        <div style="display:flex;gap:8px">
-          <button id="copy_models" type="button" class="btn ghost btn-sm">复制模型 ID</button>
+      <!-- ============ HF 密钥导入 ============ -->
+      <section id="panel-hf" class="panel" hidden>
+        <header class="page-head">
+          <h2>HF 密钥导入</h2>
+          <p>导入 HuggingFace Router 的 API Key，一行一个 key，共用一个 base_url。</p>
+        </header>
+        <div class="grid">
+          <div class="card">
+            <div class="card-title">HF API Key <span class="count">每行一个 key</span></div>
+            <textarea id="hf_api_key_text" class="tall" spellcheck="false" autocomplete="off" placeholder="hf_aaaaaaaa&#10;hf_bbbbbbbb"></textarea>
+            <div class="hint">一行一个 API Key，会为每个 key 生成一个 sub2api <code>apikey</code> 账号，凭据写入 <code>base_url</code> + <code>api_key</code>。空行与 <code>#</code> 开头的行会被忽略；已存在的 key（按 base_url + api_key 匹配）只更新账号，不会重复创建。</div>
+          </div>
+          <div class="card">
+            <div class="section-label">账号设置</div>
+            <label for="hf_base_url">base_url（所有 key 共用）</label>
+            <input id="hf_base_url" placeholder="https://router.huggingface.co/v1" autocomplete="off">
+            <div class="row">
+              <div><label for="hf_prefix">账号名称前缀</label><input id="hf_prefix" placeholder="hf"></div>
+              <div><label>平台</label><div class="readonly-pill">openai</div></div>
+            </div>
+            <div class="hint">名称生成规则：<code>前缀-序号</code>，如 <code>hf-1</code>、<code>hf-2</code>。</div>
+            <label for="hf_model_mapping">模型映射（每行一条：请求模型=上游模型）</label>
+            <textarea id="hf_model_mapping" class="short" spellcheck="false" autocomplete="off"></textarea>
+            <div class="hint">HuggingFace 的模型 ID 与请求名不同，需要映射到上游模型 ID；清空则放行全部模型。</div>
+            <div class="section-label" style="margin-top:18px">导入目标</div>
+            <label>导入分组</label>
+            <div class="dd-wrap">
+              <div class="dd">
+                <button id="hf_group_trigger" type="button" class="dd-trigger" aria-expanded="false"><span class="dd-label placeholder">默认分组</span><span class="dd-caret"></span></button>
+                <div id="hf_group_panel" class="dd-panel" hidden>
+                  <input id="hf_group_search" class="dd-search" placeholder="筛选分组…" autocomplete="off">
+                  <div id="hf_group_options" class="dd-options"></div>
+                </div>
+              </div>
+              <button id="load_hf_groups" type="button" class="btn ghost btn-sm">获取分组</button>
+            </div>
+            <div class="multi-hint">留空则沿用「GPT 账号登录」里的导入分组 / 站点默认分组。</div>
+            <button id="hf_import" class="btn">导入 HF 密钥</button>
+            <div class="btn-row">
+              <button id="hf_fetch_models" type="button" class="btn ghost">获取支持模型</button>
+              <button id="hf_check_balance" type="button" class="btn ghost">查询余额</button>
+            </div>
+          </div>
         </div>
-      </div>
-      <div id="models_results" class="scroll-y"></div>
-    </div>
+        <div class="card" id="hf_models_card" hidden>
+          <div class="key-out">
+            <div class="card-title">支持的模型 <span class="count" id="hf_models_meta"></span></div>
+            <button id="hf_copy_models" type="button" class="btn ghost btn-sm">复制模型 ID</button>
+          </div>
+          <div id="hf_models_results" class="scroll-y table-wrap"></div>
+        </div>
+        <div class="card" id="hf_balance_card" hidden>
+          <div class="card-title">余额查询 <span class="count" id="hf_balance_meta"></span></div>
+          <div id="hf_balance_results" class="table-wrap"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">导入结果 <span class="count" id="hf_status">等待任务…</span></div>
+          <div class="summary" id="hf_summary"></div>
+          <div id="hf_results" class="table-wrap"><div class="empty">尚未导入 HF 密钥</div></div>
+        </div>
+      </section>
 
-    <div class="card" id="balance_card" hidden>
-      <div class="card-title">余额查询 <span class="count" id="balance_meta"></span></div>
-      <div id="balance_results"></div>
-    </div>
+      <!-- ============ BOH 密钥导入 ============ -->
+      <section id="panel-boh" class="panel" hidden>
+        <header class="page-head">
+          <h2>BOH 密钥导入</h2>
+          <p>导入 Bohrium Model Gateway 的 API Key，一行一个 key，共用一个 base_url。</p>
+        </header>
+        <div class="grid">
+          <div class="card">
+            <div class="card-title">BOH API Key <span class="count">每行一个 key</span></div>
+            <textarea id="boh_api_key_text" class="tall" spellcheck="false" autocomplete="off" placeholder="cpa_aaaaaaaa&#10;cpa_bbbbbbbb"></textarea>
+            <div class="hint">一行一个 API Key，会为每个 key 生成一个 sub2api <code>apikey</code> 账号，凭据写入 <code>base_url</code> + <code>api_key</code>。空行与 <code>#</code> 开头的行会被忽略；已存在的 key（按 base_url + api_key 匹配）只更新账号，不会重复创建。</div>
+          </div>
+          <div class="card">
+            <div class="section-label">账号设置</div>
+            <label for="boh_base_url">base_url（所有 key 共用）</label>
+            <input id="boh_base_url" placeholder="https://open.bohrium.com/openapi/model-gateway/v1" autocomplete="off">
+            <div class="row">
+              <div><label for="boh_prefix">账号名称前缀</label><input id="boh_prefix" placeholder="bohrium"></div>
+              <div><label>平台</label><div class="readonly-pill">openai</div></div>
+            </div>
+            <div class="hint">名称生成规则：<code>前缀-序号</code>，如 <code>bohrium-1</code>、<code>bohrium-2</code>。</div>
+            <label for="boh_model_mapping">模型映射（可选，每行一条：请求模型=上游模型）</label>
+            <textarea id="boh_model_mapping" class="short" spellcheck="false" autocomplete="off" placeholder="留空即可：Bohrium 的模型 ID 就是请求名"></textarea>
+            <div class="hint">Bohrium 的模型 ID 本身就是请求名，不需要映射；留空时 sub2api 放行全部模型。</div>
+            <div class="section-label" style="margin-top:18px">导入目标</div>
+            <label>导入分组</label>
+            <div class="dd-wrap">
+              <div class="dd">
+                <button id="boh_group_trigger" type="button" class="dd-trigger" aria-expanded="false"><span class="dd-label placeholder">默认分组</span><span class="dd-caret"></span></button>
+                <div id="boh_group_panel" class="dd-panel" hidden>
+                  <input id="boh_group_search" class="dd-search" placeholder="筛选分组…" autocomplete="off">
+                  <div id="boh_group_options" class="dd-options"></div>
+                </div>
+              </div>
+              <button id="load_boh_groups" type="button" class="btn ghost btn-sm">获取分组</button>
+            </div>
+            <div class="multi-hint">留空则沿用「GPT 账号登录」里的导入分组 / 站点默认分组。</div>
+            <button id="boh_import" class="btn">导入 BOH 密钥</button>
+            <div class="btn-row">
+              <button id="boh_fetch_models" type="button" class="btn ghost">获取支持模型</button>
+            </div>
+          </div>
+        </div>
+        <div class="card" id="boh_models_card" hidden>
+          <div class="key-out">
+            <div class="card-title">支持的模型 <span class="count" id="boh_models_meta"></span></div>
+            <button id="boh_copy_models" type="button" class="btn ghost btn-sm">复制模型 ID</button>
+          </div>
+          <div id="boh_models_results" class="scroll-y table-wrap"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">导入结果 <span class="count" id="boh_status">等待任务…</span></div>
+          <div class="summary" id="boh_summary"></div>
+          <div id="boh_results" class="table-wrap"><div class="empty">尚未导入 BOH 密钥</div></div>
+        </div>
+      </section>
 
-    <div class="card">
-      <div class="card-title">导入结果 <span class="count" id="api_key_status">等待任务…</span></div>
-      <div class="summary" id="api_key_summary"></div>
-      <div id="api_key_results"><div class="empty">尚未导入 API Key 账号</div></div>
     </div>
-  </section>
-
-  <!-- ============ 号池管理（两个模式共用） ============ -->
-  <div class="stack">
-    <div class="card">
-      <div class="card-title">本地账号库 <span class="count">勾选后可一键重新登录</span></div>
-      <div id="vault" class="scroll-y"><div class="empty">暂无已保存账号</div></div>
-      <button id="relogin" class="btn ghost" style="margin-top:14px">重新登录选中账号</button>
-    </div>
-
-    <div class="card">
-      <div class="card-title">sub2api 当前 OpenAI OAuth 账号
-        <button id="refresh_accounts" type="button" class="btn ghost btn-sm">刷新列表</button>
-      </div>
-      <div id="accounts_table" class="scroll-y"><div class="empty">点击「刷新列表」读取账号</div></div>
-      <div class="status" id="scan_status" style="margin-top:14px">401 扫描：未运行</div>
-      <div class="field-inline">
-        <button id="scan401" class="btn">扫描并重登 401 账号</button>
-        <label class="check"><input id="auto_scan" type="checkbox"> <span>定期扫描</span></label>
-        <span class="unit">每</span>
-        <input id="scan_interval" class="num" type="number" min="1" max="1440" value="10">
-        <span class="unit">分钟</span>
-      </div>
-    </div>
-  </div>
+  </main>
 </div>
 <script>
 let jobId = null;
 let savedSettings = {};
 const $ = (id) => document.getElementById(id);
 let groupChoices = [];
-let apiKeyGroupChoices = [];
 
-/* ---------- 供应商预设 ---------- */
-const PROVIDER_PRESETS = {
-  huggingface: {
-    label: 'HuggingFace',
-    base_url: 'https://router.huggingface.co/v1',
-    platform: 'openai',
-    prefix: 'hf',
-    model_mapping: [
-      'deepseek-v4-pro=deepseek-ai/DeepSeek-V4-Pro',
-      'deepseek-v4.1-flash=deepseek-ai/DeepSeek-V4.1-Flash:inference-net',
-      'deepseek-v4.1-flash-1017=deepseek-ai/DeepSeek-V4.1-Flash-1017:particle-ai',
-      'kimi-k3=moonshotai/Kimi-K3',
-      'kimi-k3.1-pro=moonshotai/Kimi-K3.1-Pro',
-    ].join('\n'),
-  },
-  bohrium: {
-    label: 'Bohrium',
-    base_url: 'https://open.bohrium.com/openapi/model-gateway/v1',
-    platform: 'openai',
-    prefix: 'bohrium',
-    // Bohrium 的模型 ID 就是请求名，不需要映射；空映射时 sub2api 放行全部模型。
-  },
+const HF_DEFAULTS = {
+  base_url: 'https://router.huggingface.co/v1',
+  prefix: 'hf',
+  model_mapping: [
+    'deepseek-v4-pro=deepseek-ai/DeepSeek-V4-Pro',
+    'deepseek-v4.1-flash=deepseek-ai/DeepSeek-V4.1-Flash:inference-net',
+    'deepseek-v4.1-flash-1017=deepseek-ai/DeepSeek-V4.1-Flash-1017:particle-ai',
+    'kimi-k3=moonshotai/Kimi-K3',
+    'kimi-k3.1-pro=moonshotai/Kimi-K3.1-Pro',
+  ].join('\n'),
 };
-function applyPreset(name) {
-  const preset = PROVIDER_PRESETS[name];
-  if (!preset) return;
-  $('api_key_base_url').value = preset.base_url;
-  $('api_key_platform').value = preset.platform;
-  if (preset.prefix) $('api_key_prefix').value = preset.prefix;
-  // 预设没有映射时写空串：sub2api 空映射 = 放行全部模型。
-  // 不这样做的话，从带映射的预设切过来会残留旧映射（白名单），把其他模型全挡掉。
-  $('api_key_model_mapping').value = preset.model_mapping || '';
-  document.querySelectorAll('.preset').forEach((btn) => btn.classList.toggle('active', btn.dataset.preset === name));
-}
-$('preset_row').innerHTML = Object.entries(PROVIDER_PRESETS)
-  .map(([key, preset]) => `<button type="button" class="preset" data-preset="${key}">${escapeHtml(preset.label)}</button>`)
-  .join('');
-$('preset_row').addEventListener('click', (event) => {
-  const btn = event.target.closest('.preset');
-  if (btn) applyPreset(btn.dataset.preset);
-});
+const BOH_DEFAULTS = {
+  base_url: 'https://open.bohrium.com/openapi/model-gateway/v1',
+  prefix: 'bohrium',
+  model_mapping: '',
+};
 
 /* ---------- 主题 ---------- */
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
-  // 图标表示“点击后会切换到”的模式：深色时显示太阳，浅色时显示月亮。
   $('theme_toggle').textContent = theme === 'light' ? '🌙' : '☀';
   $('theme_toggle').title = theme === 'light' ? '切换到深色' : '切换到浅色';
   try { localStorage.setItem('poolpilot-theme', theme); } catch (err) {}
@@ -437,113 +558,239 @@ $('theme_toggle').addEventListener('click', () => {
 });
 applyTheme((() => { try { return localStorage.getItem('poolpilot-theme') || 'dark'; } catch (err) { return 'dark'; } })());
 
-/* ---------- 标签页 ---------- */
-document.querySelectorAll('.tab').forEach((tab) => {
-  tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((item) => item.classList.toggle('active', item === tab));
-    const name = tab.dataset.tab;
-    $('panel-import').hidden = name !== 'import';
-    $('panel-keys').hidden = name !== 'keys';
-    try { localStorage.setItem('poolpilot-tab', name); } catch (err) {}
+/* ---------- 左侧页签切换 ---------- */
+const TAB_NAMES = ['basic', 'gpt', 'hf', 'boh'];
+function switchTab(name) {
+  if (!TAB_NAMES.includes(name)) name = 'basic';
+  document.querySelectorAll('.nav-item').forEach((item) => {
+    const on = item.dataset.tab === name;
+    item.classList.toggle('active', on);
+    item.setAttribute('aria-selected', on ? 'true' : 'false');
   });
-});
+  TAB_NAMES.forEach((key) => { $('panel-' + key).hidden = key !== name; });
+  try { localStorage.setItem('poolpilot-tab', name); } catch (err) {}
+}
+document.querySelectorAll('.nav-item').forEach((item) => item.addEventListener('click', () => switchTab(item.dataset.tab)));
 (() => {
-  let saved = 'import';
-  try { saved = localStorage.getItem('poolpilot-tab') || 'import'; } catch (err) {}
-  const tab = document.querySelector(`.tab[data-tab="${saved}"]`);
-  if (tab) tab.click();
+  let saved = 'basic';
+  try { saved = localStorage.getItem('poolpilot-tab') || 'basic'; } catch (err) {}
+  if (saved === 'import') saved = 'gpt';
+  if (saved === 'keys') saved = 'boh';
+  switchTab(saved);
 })();
 
-/* ---------- 分组多选 ---------- */
-function selectedGroupIds() {
-  return Array.from(document.querySelectorAll('.group-checkbox:checked')).map((item) => String(item.value));
-}
-function updateGroupTrigger() {
-  const ids = selectedGroupIds();
-  const names = ids.map((id) => {
-    const group = groupChoices.find((item) => String(item.id) === id);
-    return group ? group.name : id;
-  });
-  $('group_trigger').textContent = names.length ? names.join(' + ') : '请选择分组';
-}
-function selectedApiKeyGroupIds() {
-  return Array.from(document.querySelectorAll('.apikey-group-checkbox:checked')).map((item) => String(item.value));
-}
-function updateApiKeyGroupTrigger() {
-  const ids = selectedApiKeyGroupIds();
-  const names = ids.map((id) => {
-    const group = apiKeyGroupChoices.find((item) => String(item.id) === id);
-    return group ? group.name : id;
-  });
-  $('api_key_group_trigger').textContent = names.length ? names.join(' + ') : '请选择分组';
-}
-function bindMultiSelect(triggerId, panelId, optionsId, checkboxClass, onPick, {single = false} = {}) {
-  $(triggerId).addEventListener('click', (event) => {
-    event.stopPropagation();
-    $(panelId).hidden = !$(panelId).hidden;
-  });
-  $(panelId).addEventListener('click', (event) => event.stopPropagation());
-  $(optionsId).addEventListener('change', (event) => {
-    if (!event.target.classList.contains(checkboxClass)) return;
-    if (single && event.target.checked) {
-      document.querySelectorAll('.' + checkboxClass).forEach((box) => { if (box !== event.target) box.checked = false; });
-    }
-    onPick();
-  });
-  document.addEventListener('click', () => { $(panelId).hidden = true; });
-}
+/* ---------- 分组下拉（搜索 + 多选/单选） ---------- */
+const DROPDOWNS = {
+  gpt: { trigger: 'group_trigger', panel: 'group_panel', options: 'group_options', search: 'group_search', cls: 'group-checkbox', max: 2, empty: '请选择分组' },
+  hf: { trigger: 'hf_group_trigger', panel: 'hf_group_panel', options: 'hf_group_options', search: 'hf_group_search', cls: 'hf-group-checkbox', max: 1, empty: '默认分组' },
+  boh: { trigger: 'boh_group_trigger', panel: 'boh_group_panel', options: 'boh_group_options', search: 'boh_group_search', cls: 'boh-group-checkbox', max: 1, empty: '默认分组' },
+};
+const selectedGroups = { gpt: [], hf: [], boh: [] };
 
-function formConfig() {
-  const ids = selectedGroupIds();
-  const first = groupChoices.find((item) => String(item.id) === (ids[0] || ''));
+function updateGroupTrigger(kind) {
+  const cfg = DROPDOWNS[kind];
+  const ids = selectedGroups[kind] || [];
+  const names = ids.map((id) => {
+    const group = groupChoices.find((item) => String(item.id) === String(id));
+    return group ? group.name : id;
+  });
+  const label = $(cfg.trigger).querySelector('.dd-label');
+  label.textContent = names.length ? names.join(' + ') : cfg.empty;
+  label.classList.toggle('placeholder', !names.length);
+}
+function renderGroupDropdown(kind) {
+  const cfg = DROPDOWNS[kind];
+  const selected = selectedGroups[kind] || [];
+  const html = groupChoices.map((item) => `<label class="dd-option"><input type="checkbox" class="${cfg.cls}" value="${escapeHtml(String(item.id))}" ${selected.includes(String(item.id)) ? 'checked' : ''}><span class="dd-name">${escapeHtml(item.name)}</span>${item.platform ? `<span class="dd-tag">${escapeHtml(item.platform)}</span>` : ''}</label>`).join('');
+  $(cfg.options).innerHTML = html || '<div class="dd-empty">没有分组</div>';
+  updateGroupTrigger(kind);
+}
+function filterGroupOptions(kind, query) {
+  const q = String(query || '').trim().toLowerCase();
+  const cfg = DROPDOWNS[kind];
+  $(cfg.options).querySelectorAll('.dd-option').forEach((row) => {
+    row.hidden = !!q && !row.textContent.toLowerCase().includes(q);
+  });
+}
+function closeAllDropdowns(exceptPanel) {
+  Object.values(DROPDOWNS).forEach((cfg) => {
+    const panel = $(cfg.panel);
+    if (panel === exceptPanel) return;
+    panel.hidden = true;
+    $(cfg.trigger).setAttribute('aria-expanded', 'false');
+  });
+}
+function bindGroupDropdown(kind) {
+  const cfg = DROPDOWNS[kind];
+  const trigger = $(cfg.trigger), panel = $(cfg.panel), search = $(cfg.search), options = $(cfg.options);
+  trigger.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const willOpen = panel.hidden;
+    closeAllDropdowns(panel);
+    panel.hidden = !willOpen;
+    trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    if (willOpen) {
+      search.value = '';
+      filterGroupOptions(kind, '');
+      try { search.focus(); } catch (err) {}
+    }
+  });
+  panel.addEventListener('click', (event) => event.stopPropagation());
+  search.addEventListener('input', () => filterGroupOptions(kind, search.value));
+  options.addEventListener('change', (event) => {
+    if (!event.target.classList.contains(cfg.cls)) return;
+    if (cfg.max === 1 && event.target.checked) {
+      options.querySelectorAll('.' + cfg.cls).forEach((box) => { if (box !== event.target) box.checked = false; });
+      selectedGroups[kind] = [String(event.target.value)];
+      panel.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+      updateGroupTrigger(kind);
+      saveSettings().catch(() => {});
+      return;
+    }
+    let values = Array.from(options.querySelectorAll('.' + cfg.cls + ':checked')).map((box) => String(box.value));
+    if (cfg.max > 1 && values.length > cfg.max) {
+      event.target.checked = false;
+      values = Array.from(options.querySelectorAll('.' + cfg.cls + ':checked')).map((box) => String(box.value));
+      alert('最多同时选择 ' + cfg.max + ' 个分组');
+    }
+    selectedGroups[kind] = values;
+    updateGroupTrigger(kind);
+    saveSettings().catch(() => {});
+  });
+}
+Object.keys(DROPDOWNS).forEach(bindGroupDropdown);
+document.addEventListener('click', () => closeAllDropdowns(null));
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeAllDropdowns(null); });
+
+/* ---------- 配置构建 ---------- */
+function basicConfig() {
   return {
     site: $('site').value.trim(),
     admin_key: $('admin_key').value.trim(),
     admin_email: $('admin_email').value.trim(),
     admin_password: $('admin_password').value,
+    proxy: $('proxy').value.trim(),
+    concurrency: Number($('concurrency').value || 1),
+  };
+}
+function gptConfig() {
+  const ids = selectedGroups.gpt;
+  const first = groupChoices.find((item) => String(item.id) === String(ids[0] || ''));
+  return {
+    ...basicConfig(),
     group_id: ids[0] || '',
     group_ids: ids,
     group_name: first ? first.name : '',
-    proxy: $('proxy').value.trim(),
-    concurrency: Number($('concurrency').value || 1),
     model_mapping: $('model_mapping').value,
-    api_key_text: $('api_key_text').value,
-    api_key_base_url: $('api_key_base_url').value.trim(),
-    api_key_platform: $('api_key_platform').value,
-    api_key_prefix: $('api_key_prefix').value.trim(),
-    api_key_group_id: selectedApiKeyGroupIds()[0] || '',
+  };
+}
+function providerConfig(kind) {
+  const ids = kind === 'hf'
+    ? { text: 'hf_api_key_text', base: 'hf_base_url', prefix: 'hf_prefix', mapping: 'hf_model_mapping' }
+    : { text: 'boh_api_key_text', base: 'boh_base_url', prefix: 'boh_prefix', mapping: 'boh_model_mapping' };
+  return {
+    ...basicConfig(),
+    api_key_text: $(ids.text).value,
+    api_key_base_url: $(ids.base).value.trim(),
+    api_key_platform: 'openai',
+    api_key_prefix: $(ids.prefix).value.trim(),
+    api_key_model_mapping: $(ids.mapping).value,
+    api_key_group_id: (selectedGroups[kind] || [])[0] || '',
+  };
+}
+function fullSettingsPayload() {
+  const hf = providerConfig('hf');
+  const boh = providerConfig('boh');
+  return {
+    ...gptConfig(),
+    accounts_text: $('accounts').value,
+    hf_api_key_text: hf.api_key_text,
+    hf_base_url: hf.api_key_base_url,
+    hf_prefix: hf.api_key_prefix,
+    hf_model_mapping: hf.api_key_model_mapping,
+    hf_group_id: hf.api_key_group_id,
+    boh_api_key_text: boh.api_key_text,
+    boh_base_url: boh.api_key_base_url,
+    boh_prefix: boh.api_key_prefix,
+    boh_model_mapping: boh.api_key_model_mapping,
+    boh_group_id: boh.api_key_group_id,
   };
 }
 async function saveSettings() {
-  const payload = { ...formConfig(), accounts_text: $('accounts').value };
-  const resp = await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+  const resp = await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(fullSettingsPayload())});
   const data = await resp.json();
   if (!resp.ok) throw new Error(data.error || '保存配置失败');
   savedSettings = data.settings || {};
   return data.settings;
 }
+function updateSiteChip() {
+  const site = $('site').value.trim();
+  let label = '未配置站点';
+  if (site) { try { label = new URL(site).host; } catch (err) { label = site; } }
+  $('site_indicator').textContent = label;
+  $('site_indicator').title = site || '未配置站点';
+}
 async function loadSettings() {
   try {
     const resp = await fetch('/api/settings');
     const data = await resp.json();
-    savedSettings = data.settings || {};
-    $('accounts').value = savedSettings.accounts_text || '';
-    $('site').value = savedSettings.site || '';
-    $('admin_email').value = savedSettings.admin_email || '';
-    $('admin_key').placeholder = savedSettings.admin_key_set ? '已保存，留空沿用' : 'admin-...';
-    $('admin_password').placeholder = savedSettings.admin_password_set ? '已保存，留空沿用' : '管理员密码';
-    $('proxy').value = savedSettings.proxy || '';
-    $('concurrency').value = savedSettings.concurrency || 1;
-    $('model_mapping').value = savedSettings.model_mapping || '';
-    $('api_key_text').value = savedSettings.api_key_text || '';
-    $('api_key_base_url').value = savedSettings.api_key_base_url || '';
-    $('api_key_platform').value = savedSettings.api_key_platform || 'openai';
-    $('api_key_prefix').value = savedSettings.api_key_prefix || '';
+    const s = data.settings || {};
+    savedSettings = s;
+    $('accounts').value = s.accounts_text || '';
+    $('site').value = s.site || '';
+    $('admin_email').value = s.admin_email || '';
+    $('admin_key').placeholder = s.admin_key_set ? '已保存，留空沿用' : 'admin-...';
+    $('admin_password').placeholder = s.admin_password_set ? '已保存，留空沿用' : '管理员密码';
+    $('proxy').value = s.proxy || '';
+    $('concurrency').value = s.concurrency || 1;
+    $('model_mapping').value = s.model_mapping || '';
+    selectedGroups.gpt = Array.isArray(s.group_ids) ? s.group_ids.map(String).slice(0, 2) : [];
+    if (s.hf_group_id) selectedGroups.hf = [String(s.hf_group_id)];
+    if (s.boh_group_id) selectedGroups.boh = [String(s.boh_group_id)];
+    $('hf_base_url').value = s.hf_base_url || HF_DEFAULTS.base_url;
+    $('hf_prefix').value = s.hf_prefix || HF_DEFAULTS.prefix;
+    $('hf_model_mapping').value = (s.hf_model_mapping === null || s.hf_model_mapping === undefined) ? HF_DEFAULTS.model_mapping : s.hf_model_mapping;
+    $('hf_api_key_text').value = s.hf_api_key_text || '';
+    $('boh_base_url').value = s.boh_base_url || BOH_DEFAULTS.base_url;
+    $('boh_prefix').value = s.boh_prefix || BOH_DEFAULTS.prefix;
+    $('boh_model_mapping').value = s.boh_model_mapping || BOH_DEFAULTS.model_mapping;
+    $('boh_api_key_text').value = s.boh_api_key_text || '';
+    updateSiteChip();
   } catch (err) {}
 }
+$('site').addEventListener('input', updateSiteChip);
+
+/* ---------- 获取分组 ---------- */
+let groupDefaultsApplied = false;
+async function refreshGroups(errorTargetId) {
+  try {
+    const resp = await fetch('/api/groups', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(basicConfig())
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || '获取分组失败');
+    groupChoices = Array.isArray(data.items) ? data.items : [];
+    if (!groupDefaultsApplied) {
+      groupDefaultsApplied = true;
+      if (!selectedGroups.gpt.length) {
+        let wanted = Array.isArray(data.selected_ids) ? data.selected_ids.map(String) : [];
+        if (!wanted.length && data.selected_id) wanted = [String(data.selected_id)];
+        selectedGroups.gpt = wanted.slice(0, 2);
+      }
+    }
+    ['gpt', 'hf', 'boh'].forEach(renderGroupDropdown);
+    if (errorTargetId) $(errorTargetId).textContent = '分组已更新（' + groupChoices.length + ' 个）';
+  } catch (err) {
+    if (errorTargetId) $(errorTargetId).textContent = '获取分组失败: ' + err.message;
+  }
+}
+
+/* ---------- GPT 账号导入 ---------- */
 $('start').addEventListener('click', async () => {
   const payload = {
-    ...formConfig(),
+    ...gptConfig(),
     accounts_text: $('accounts').value,
     update_existing: $('update_existing').checked,
     all_workspaces: $('all_workspaces').checked,
@@ -596,40 +843,11 @@ async function loadVault() {
     $('vault').innerHTML = `<table><thead><tr><th></th><th>邮箱</th><th>上次状态</th><th>套餐</th><th>上次登录</th><th>空间</th></tr></thead><tbody>${rows}</tbody></table>`;
   } catch (err) { $('vault').innerHTML = `<div class="empty">读取账号库失败: ${escapeHtml(err.message)}</div>`; }
 }
-async function loadGroups() {
-  try {
-    const resp = await fetch('/api/groups', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify(formConfig())
-    });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.error || '获取分组失败');
-    groupChoices = Array.isArray(data.items) ? data.items : [];
-    let wanted = Array.isArray(savedSettings.group_ids) ? savedSettings.group_ids.map(String) : [];
-    if (!wanted.length && data.selected_ids) wanted = data.selected_ids.map(String);
-    if (!wanted.length && data.selected_id) wanted = [String(data.selected_id)];
-    wanted = wanted.slice(0, 2);
-    $('group_options').innerHTML = groupChoices.map((item) => `<label class="multi-option"><input class="group-checkbox" type="checkbox" value="${item.id}" ${wanted.includes(String(item.id)) ? 'checked' : ''}><span>${escapeHtml(item.name)}${item.platform ? ' [' + escapeHtml(item.platform) + ']' : ''}</span></label>`).join('');
-    updateGroupTrigger();
-  } catch (err) { $('status').textContent = err.message; }
-}
-async function loadApiKeyGroups() {
-  const resp = await fetch('/api/groups', {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify(formConfig())
-  });
-  const data = await resp.json();
-  if (!resp.ok) throw new Error(data.error || '获取分组失败');
-  apiKeyGroupChoices = Array.isArray(data.items) ? data.items : [];
-  const saved = String(savedSettings.api_key_group_id || '');
-  $('api_key_group_options').innerHTML = apiKeyGroupChoices.map((item) => `<label class="multi-option"><input class="apikey-group-checkbox" type="checkbox" value="${item.id}" ${saved === String(item.id) ? 'checked' : ''}><span>${escapeHtml(item.name)}${item.platform ? ' [' + escapeHtml(item.platform) + ']' : ''}</span></label>`).join('');
-  updateApiKeyGroupTrigger();
-}
 async function loadAccounts() {
   try {
     const resp = await fetch('/api/accounts', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify(formConfig())
+      body: JSON.stringify(basicConfig())
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || '获取账号列表失败');
@@ -659,71 +877,115 @@ async function updateScanSchedule() {
   });
 }
 
-/* ---------- 独立 API Key 流程 ---------- */
-$('import_api_keys').addEventListener('click', async () => {
-  const text = $('api_key_text').value.trim();
+/* ---------- 密钥导入（HF / BOH 共用） ---------- */
+const PROVIDERS = {
+  hf: {
+    text: 'hf_api_key_text', base: 'hf_base_url', prefix: 'hf_prefix', mapping: 'hf_model_mapping',
+    importBtn: 'hf_import', fetchBtn: 'hf_fetch_models',
+    status: 'hf_status', summary: 'hf_summary', results: 'hf_results',
+    modelsCard: 'hf_models_card', modelsMeta: 'hf_models_meta', modelsResults: 'hf_models_results', copyBtn: 'hf_copy_models',
+  },
+  boh: {
+    text: 'boh_api_key_text', base: 'boh_base_url', prefix: 'boh_prefix', mapping: 'boh_model_mapping',
+    importBtn: 'boh_import', fetchBtn: 'boh_fetch_models',
+    status: 'boh_status', summary: 'boh_summary', results: 'boh_results',
+    modelsCard: 'boh_models_card', modelsMeta: 'boh_models_meta', modelsResults: 'boh_models_results', copyBtn: 'boh_copy_models',
+  },
+};
+const lastModels = { hf: [], boh: [] };
+
+function renderProviderResults(kind, data) {
+  const cfg = PROVIDERS[kind];
+  const s = {total: data.total || 0, created: data.created || 0, updated: data.updated || 0, failed: data.failed || 0};
+  $(cfg.status).textContent = '导入完成';
+  $(cfg.summary).innerHTML = `<span class="pill">总计 ${s.total}</span><span class="pill ok">新建 ${s.created}</span><span class="pill">已更新 ${s.updated}</span><span class="pill bad">失败 ${s.failed}</span>`;
+  const actionText = (item) => {
+    if (!item.success) return '失败';
+    return item.action === 'updated' ? '已更新（重复 key）' : '已入库';
+  };
+  const rows = (data.results || []).map((item, i) => {
+    const cls = item.success ? (item.action === 'updated' ? 'skip' : 'ok') : 'bad';
+    return `<tr><td>${i+1}</td><td>${escapeHtml(item.name)}</td><td class="${cls}">${actionText(item)}</td><td>${item.account_id || ''}</td><td>${escapeHtml(item.error || '')}</td></tr>`;
+  }).join('');
+  $(cfg.results).innerHTML = rows
+    ? `<table><thead><tr><th>#</th><th>账号名称</th><th>状态</th><th>账号ID</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`
+    : '<div class="empty">没有账号记录</div>';
+  if (data.warnings && data.warnings.length) {
+    $(cfg.results).insertAdjacentHTML('beforeend', `<div class="hint">已跳过：${escapeHtml(data.warnings.join('；'))}</div>`);
+  }
+}
+
+Object.keys(PROVIDERS).forEach((kind) => {
+  const cfg = PROVIDERS[kind];
+  $(cfg.importBtn).addEventListener('click', async () => {
+    const text = $(cfg.text).value.trim();
+    if (!text) { alert('请先粘贴 API Key，每行一个'); return; }
+    if (!$(cfg.base).value.trim()) { alert('请先填写 base_url'); return; }
+    $(cfg.importBtn).disabled = true;
+    $(cfg.status).textContent = '正在导入…';
+    try {
+      await saveSettings();
+      const resp = await fetch('/api/apikey-accounts', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(providerConfig(kind))
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || '导入失败');
+      renderProviderResults(kind, data);
+    } catch (err) {
+      $(cfg.status).textContent = '错误: ' + err.message;
+      $(cfg.results).innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
+      $(cfg.summary).innerHTML = '';
+    } finally { $(cfg.importBtn).disabled = false; }
+  });
+  $(cfg.fetchBtn).addEventListener('click', async () => {
+    const baseUrl = $(cfg.base).value.trim();
+    if (!baseUrl) { alert('请先填写 base_url'); return; }
+    $(cfg.fetchBtn).disabled = true;
+    $(cfg.modelsMeta).textContent = '获取中…';
+    $(cfg.modelsCard).hidden = false;
+    try {
+      const resp = await fetch('/api/apikey-models', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({api_key_base_url: baseUrl, api_key_text: $(cfg.text).value, proxy: $('proxy').value.trim()})
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || '获取失败');
+      const models = data.models || [];
+      lastModels[kind] = models.map((m) => m.id);
+      $(cfg.modelsMeta).textContent = `${models.length} 个模型` + (data.url ? ` · ${data.url}` : '');
+      if (!models.length) {
+        $(cfg.modelsResults).innerHTML = '<div class="empty">网关返回了空模型列表</div>';
+        return;
+      }
+      const rows = models.map((m, i) => {
+        const proto = (m.protocols || []).join(', ');
+        return `<tr><td>${i+1}</td><td><code>${escapeHtml(m.id)}</code></td><td>${escapeHtml(m.name || '')}</td><td>${escapeHtml(proto)}</td></tr>`;
+      }).join('');
+      $(cfg.modelsResults).innerHTML = `<table><thead><tr><th>#</th><th>模型 ID</th><th>名称</th><th>协议</th></tr></thead><tbody>${rows}</tbody></table>`;
+    } catch (err) {
+      $(cfg.modelsMeta).textContent = '错误';
+      $(cfg.modelsResults).innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
+    } finally { $(cfg.fetchBtn).disabled = false; }
+  });
+  $(cfg.copyBtn).addEventListener('click', async () => {
+    const ids = lastModels[kind] || [];
+    if (!ids.length) { alert('还没有模型列表'); return; }
+    try {
+      await navigator.clipboard.writeText(ids.join('\n'));
+      $(cfg.copyBtn).textContent = '已复制';
+      setTimeout(() => { $(cfg.copyBtn).textContent = '复制模型 ID'; }, 1500);
+    } catch (err) { $(cfg.modelsMeta).textContent = '复制失败: ' + err.message; }
+  });
+});
+
+/* ---------- HF 余额查询 ---------- */
+$('hf_check_balance').addEventListener('click', async () => {
+  const text = $('hf_api_key_text').value.trim();
   if (!text) { alert('请先粘贴 API Key，每行一个'); return; }
-  $('import_api_keys').disabled = true;
-  $('api_key_status').textContent = '正在导入…';
-  try {
-    await saveSettings();
-    const resp = await fetch('/api/apikey-accounts', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({...formConfig(), api_key_text: text, api_key_model_mapping: $('api_key_model_mapping').value})
-    });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.error || '导入失败');
-    renderApiKeyResults(data);
-  } catch (err) {
-    $('api_key_status').textContent = '错误: ' + err.message;
-    $('api_key_results').innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
-    $('api_key_summary').innerHTML = '';
-  } finally { $('import_api_keys').disabled = false; }
-});
-$('fetch_models').addEventListener('click', async () => {
-  const baseUrl = $('api_key_base_url').value.trim();
-  if (!baseUrl) { alert('请先填写 base_url'); return; }
-  $('fetch_models').disabled = true;
-  $('models_meta').textContent = '获取中…';
-  $('models_card').hidden = false;
-  try {
-    const resp = await fetch('/api/apikey-models', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({api_key_base_url: baseUrl, api_key_text: $('api_key_text').value, proxy: $('proxy').value.trim()})
-    });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.error || '获取失败');
-    const models = data.models || [];
-    $('models_meta').textContent = `${models.length} 个模型` + (data.url ? ` · ${data.url}` : '');
-    if (!models.length) {
-      $('models_results').innerHTML = '<div class="empty">网关返回了空模型列表</div>';
-      return;
-    }
-    const rows = models.map((m, i) => {
-      const proto = (m.protocols || []).join(', ');
-      return `<tr><td>${i+1}</td><td><code>${escapeHtml(m.id)}</code></td><td>${escapeHtml(m.name || '')}</td><td>${escapeHtml(proto)}</td></tr>`;
-    }).join('');
-    $('models_results').innerHTML = `<table><thead><tr><th>#</th><th>模型 ID</th><th>名称</th><th>协议</th></tr></thead><tbody>${rows}</tbody></table>`;
-  } catch (err) {
-    $('models_meta').textContent = '错误';
-    $('models_results').innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
-  } finally { $('fetch_models').disabled = false; }
-});
-$('copy_models').addEventListener('click', async () => {
-  const ids = Array.from(document.querySelectorAll('#models_results tbody tr code')).map((el) => el.textContent);
-  if (!ids.length) { alert('还没有模型列表'); return; }
-  try {
-    await navigator.clipboard.writeText(ids.join('\n'));
-    $('copy_models').textContent = '已复制';
-    setTimeout(() => { $('copy_models').textContent = '复制模型 ID'; }, 1500);
-  } catch (err) { $('models_meta').textContent = '复制失败: ' + err.message; }
-});
-$('check_balance').addEventListener('click', async () => {
-  const text = $('api_key_text').value.trim();
-  if (!text) { alert('请先粘贴 API Key，每行一个'); return; }
-  $('check_balance').disabled = true;
-  $('balance_meta').textContent = '查询中…';
-  $('balance_card').hidden = false;
+  $('hf_check_balance').disabled = true;
+  $('hf_balance_meta').textContent = '查询中…';
+  $('hf_balance_card').hidden = false;
   try {
     const resp = await fetch('/api/apikey-balance', {
       method:'POST', headers:{'Content-Type':'application/json'},
@@ -733,24 +995,23 @@ $('check_balance').addEventListener('click', async () => {
     if (!resp.ok) throw new Error(data.error || '查询失败');
     const items = data.items || [];
     const okCount = items.filter((item) => item.ok).length;
-    $('balance_meta').textContent = `${items.length} 个 key，成功 ${okCount}，失败 ${items.length - okCount}`;
+    $('hf_balance_meta').textContent = `${items.length} 个 key，成功 ${okCount}，失败 ${items.length - okCount}`;
     const rows = items.map((item, i) => {
       const short = item.key.length > 18 ? item.key.slice(0, 10) + '…' + item.key.slice(-4) : item.key;
       const credit = item.ok ? formatCredit(item) : '';
       return `<tr><td>${i+1}</td><td>${escapeHtml(short)}</td><td class="${item.ok ? 'ok' : 'bad'}">${item.ok ? '有效' : '失败'}</td><td>${escapeHtml(credit)}</td><td>${escapeHtml(item.error || '')}</td></tr>`;
     }).join('');
-    $('balance_results').innerHTML = rows
+    $('hf_balance_results').innerHTML = rows
       ? `<table><thead><tr><th>#</th><th>Key</th><th>状态</th><th>余额</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`
       : '<div class="empty">没有结果</div>';
   } catch (err) {
-    $('balance_meta').textContent = '错误';
-    $('balance_results').innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
-  } finally { $('check_balance').disabled = false; }
+    $('hf_balance_meta').textContent = '错误';
+    $('hf_balance_results').innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
+  } finally { $('hf_check_balance').disabled = false; }
 });
 function formatCredit(item) {
   const raw = item.raw || {};
   if (typeof raw === 'object' && raw !== null) {
-    // 常见结构：{ credits: { amount, currency } } 或 { credits: <number> }
     const credits = raw.credits;
     if (typeof credits === 'number') return String(credits);
     if (credits && typeof credits === 'object') {
@@ -762,53 +1023,23 @@ function formatCredit(item) {
   }
   return JSON.stringify(raw);
 }
-function renderApiKeyResults(data) {
-  const s = {total: data.total || 0, created: data.created || 0, updated: data.updated || 0, failed: data.failed || 0};
-  $('api_key_status').textContent = '导入完成';
-  $('api_key_summary').innerHTML = `<span class="pill">总计 ${s.total}</span><span class="pill ok">新建 ${s.created}</span><span class="pill">已更新 ${s.updated}</span><span class="pill bad">失败 ${s.failed}</span>`;
-  const actionText = (item) => {
-    if (!item.success) return '失败';
-    return item.action === 'updated' ? '已更新（重复 key）' : '已入库';
-  };
-  const rows = (data.results || []).map((item, i) => {
-    const cls = item.success ? (item.action === 'updated' ? 'skip' : 'ok') : 'bad';
-    return `<tr><td>${i+1}</td><td>${escapeHtml(item.name)}</td><td class="${cls}">${actionText(item)}</td><td>${item.account_id || ''}</td><td>${escapeHtml(item.error || '')}</td></tr>`;
-  }).join('');
-  $('api_key_results').innerHTML = rows
-    ? `<table><thead><tr><th>#</th><th>账号名称</th><th>状态</th><th>账号ID</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`
-    : '<div class="empty">没有账号记录</div>';
-  if (data.warnings && data.warnings.length) {
-    $('api_key_results').insertAdjacentHTML('beforeend', `<div class="hint">已跳过：${escapeHtml(data.warnings.join('；'))}</div>`);
-  }
-}
 
 /* ---------- 事件绑定 ---------- */
-$('load_groups').addEventListener('click', loadGroups);
-$('load_api_key_groups').addEventListener('click', () => loadApiKeyGroups().catch((err) => { $('api_key_status').textContent = err.message; }));
-bindMultiSelect('group_trigger', 'group_panel', 'group_options', 'group-checkbox', () => {
-  const checked = Array.from(document.querySelectorAll('.group-checkbox:checked'));
-  if (checked.length > 2) {
-    alert('最多同时选择 2 个分组');
-    checked[checked.length - 1].checked = false;
-  }
-  updateGroupTrigger();
-});
-bindMultiSelect('api_key_group_trigger', 'api_key_group_panel', 'api_key_group_options', 'apikey-group-checkbox', updateApiKeyGroupTrigger, {single: true});
+$('load_groups').addEventListener('click', () => refreshGroups('status'));
+$('load_hf_groups').addEventListener('click', () => refreshGroups('hf_status'));
+$('load_boh_groups').addEventListener('click', () => refreshGroups('boh_status'));
 $('refresh_accounts').addEventListener('click', loadAccounts);
 $('save_settings').addEventListener('click', async () => {
-  try { await saveSettings(); $('status').textContent = '配置已保存到服务器本地'; }
-  catch (err) { $('status').textContent = '保存失败: ' + err.message; }
+  try { await saveSettings(); $('save_status').textContent = '已保存到服务器本地 ' + new Date().toLocaleTimeString(); }
+  catch (err) { $('save_status').textContent = '保存失败: ' + err.message; }
 });
 let draftTimer = null;
-$('accounts').addEventListener('input', () => {
+function scheduleSave() {
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => { saveSettings().catch(() => {}); }, 700);
-});
-let apiKeyDraftTimer = null;
-$('api_key_text').addEventListener('input', () => {
-  clearTimeout(apiKeyDraftTimer);
-  apiKeyDraftTimer = setTimeout(() => { saveSettings().catch(() => {}); }, 700);
-});
+}
+['accounts', 'hf_api_key_text', 'boh_api_key_text'].forEach((id) => $(id).addEventListener('input', scheduleSave));
+['hf_base_url', 'hf_prefix', 'hf_model_mapping', 'boh_base_url', 'boh_prefix', 'boh_model_mapping'].forEach((id) => $(id).addEventListener('change', scheduleSave));
 $('auto_scan').addEventListener('change', updateScanSchedule);
 $('scan_interval').addEventListener('change', updateScanSchedule);
 $('scan401').addEventListener('click', async () => {
@@ -817,7 +1048,7 @@ $('scan401').addEventListener('click', async () => {
     await saveSettings();
     const resp = await fetch('/api/scan401', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({...formConfig(), all_workspaces: $('all_workspaces').checked, skip_personal: $('skip_personal').checked, concurrency: 1})
+      body: JSON.stringify({...gptConfig(), all_workspaces: $('all_workspaces').checked, skip_personal: $('skip_personal').checked, concurrency: 1})
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || '扫描失败');
@@ -835,7 +1066,7 @@ $('relogin').addEventListener('click', async () => {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
-        ...formConfig(),
+        ...gptConfig(),
         emails,
         update_existing: $('update_existing').checked,
         all_workspaces: $('all_workspaces').checked,
@@ -853,7 +1084,7 @@ $('relogin').addEventListener('click', async () => {
 });
 async function initConsole() {
   await loadSettings();
-  await loadGroups();
+  await refreshGroups(null);
   loadVault();
   loadScanState();
 }
@@ -934,7 +1165,13 @@ def _admin_from_values(payload: dict, cfg: dict) -> core.Sub2APIAdmin:
 
 
 def _persist_settings(cfg: dict, payload: dict) -> None:
-    keys = ("site", "admin_key", "admin_email", "admin_password", "group_id", "group_ids", "group_name", "proxy", "concurrency", "model_mapping", "api_key_base_url", "api_key_platform", "api_key_group_id", "api_key_prefix")
+    keys = (
+        "site", "admin_key", "admin_email", "admin_password", "group_id", "group_ids", "group_name",
+        "proxy", "concurrency", "model_mapping",
+        "hf_base_url", "hf_prefix", "hf_model_mapping", "hf_group_id",
+        "boh_base_url", "boh_prefix", "boh_model_mapping", "boh_group_id",
+        "api_key_base_url", "api_key_platform", "api_key_group_id", "api_key_prefix",
+    )
     updates = {}
     for key in keys:
         if key not in payload:
@@ -945,6 +1182,19 @@ def _persist_settings(cfg: dict, payload: dict) -> None:
         updates[key] = value
     if updates:
         settings_store.save(cfg, updates)
+
+
+def _settings_view(cfg: dict) -> dict:
+    """组装 GET / POST /api/settings 返回的 settings（含草稿文本）。"""
+    settings = settings_store.safe_view(cfg)
+    settings["accounts_text"] = settings_store.load_draft(cfg)
+    settings["hf_api_key_text"] = settings_store.load_hf_draft(cfg)
+    boh_text = settings_store.load_boh_draft(cfg)
+    if not boh_text:
+        # 兼容旧版：首次打开时把旧的 apikeys-draft.txt 迁移显示到 BOH 页签。
+        boh_text = settings_store.load_api_key_draft(cfg)
+    settings["boh_api_key_text"] = boh_text
+    return settings
 
 
 def _vault_path(cfg: dict) -> str:
@@ -1110,10 +1360,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, INDEX_HTML.encode("utf-8"), "text/html; charset=utf-8")
             return
         if path == "/api/settings":
-            settings = settings_store.safe_view(self.server.cfg)  # type: ignore[attr-defined]
-            settings["accounts_text"] = settings_store.load_draft(self.server.cfg)  # type: ignore[attr-defined]
-            settings["api_key_text"] = settings_store.load_api_key_draft(self.server.cfg)  # type: ignore[attr-defined]
-            self._json(200, {"settings": settings})
+            self._json(200, {"settings": _settings_view(self.server.cfg)})  # type: ignore[attr-defined]
             return
         if path == "/api/vault":
             records = account_vault.list_accounts(_vault_path(self.server.cfg))  # type: ignore[attr-defined]
@@ -1199,16 +1446,18 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/settings":
-            setting_payload = {key: value for key, value in payload.items() if key not in ("accounts_text", "api_key_text")}
+            draft_keys = ("accounts_text", "hf_api_key_text", "boh_api_key_text", "api_key_text")
+            setting_payload = {key: value for key, value in payload.items() if key not in draft_keys}
             settings_store.save(self.server.cfg, setting_payload)  # type: ignore[attr-defined]
             if "accounts_text" in payload:
                 settings_store.save_draft(self.server.cfg, payload.get("accounts_text", ""))  # type: ignore[attr-defined]
+            if "hf_api_key_text" in payload:
+                settings_store.save_hf_draft(self.server.cfg, payload.get("hf_api_key_text", ""))  # type: ignore[attr-defined]
+            if "boh_api_key_text" in payload:
+                settings_store.save_boh_draft(self.server.cfg, payload.get("boh_api_key_text", ""))  # type: ignore[attr-defined]
             if "api_key_text" in payload:
                 settings_store.save_api_key_draft(self.server.cfg, payload.get("api_key_text", ""))  # type: ignore[attr-defined]
-            settings = settings_store.safe_view(self.server.cfg)  # type: ignore[attr-defined]
-            settings["accounts_text"] = settings_store.load_draft(self.server.cfg)  # type: ignore[attr-defined]
-            settings["api_key_text"] = settings_store.load_api_key_draft(self.server.cfg)  # type: ignore[attr-defined]
-            self._json(200, {"settings": settings})
+            self._json(200, {"settings": _settings_view(self.server.cfg)})  # type: ignore[attr-defined]
             return
 
         if path == "/api/groups":
