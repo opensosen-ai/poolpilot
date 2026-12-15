@@ -47,12 +47,58 @@ assert created[0]["group_ids"] == [4], created[0]
 assert created[0]["credentials"]["base_url"] == "https://relay.example.com/v1", created[0]
 assert created[0]["credentials"]["model_mapping"] == {"claude-3-5-sonnet": "claude-3-7-sonnet"}, created[0]
 
+# API Key 标签页的映射框（api_key_model_mapping）必须优先于账号导入页的 model_mapping。
+mock_sub2api_server.STATE["created"].clear()
+post("/api/apikey-accounts", {
+    "site": sub_base, "admin_key": "admin-test-key", "group_ids": ["4"],
+    "api_key_base_url": "https://relay.example.com/v1",
+    "model_mapping": "from-account-tab=should-not-win",
+    "api_key_model_mapping": "from-key-tab=should-win",
+    "api_key_text": "sk-web3\n",
+})
+created = mock_sub2api_server.STATE["created"]
+assert created[0]["credentials"]["model_mapping"] == {"from-key-tab": "should-win"}, created[0]
+
+# 空映射（Bohrium 预设）时不写 model_mapping → sub2api 放行全部模型。
+mock_sub2api_server.STATE["created"].clear()
+post("/api/apikey-accounts", {
+    "site": sub_base, "admin_key": "admin-test-key", "group_ids": ["4"],
+    "api_key_base_url": "https://open.bohrium.com/openapi/model-gateway/v1",
+    "api_key_prefix": "bohrium",
+    "api_key_model_mapping": "",
+    "model_mapping": "",
+    "api_key_text": "cpa_test\n",
+})
+created = mock_sub2api_server.STATE["created"]
+assert "model_mapping" not in created[0]["credentials"], created[0]
+
 # Empty key list must be rejected with a clear 400.
 try:
     post("/api/apikey-accounts", {"site": sub_base, "admin_key": "k", "api_key_text": "   "})
     raise AssertionError("expected 400 for empty key list")
 except urllib.error.HTTPError as exc:
     assert exc.code == 400, exc.code
+
+# /api/apikey-models: upstream gateway model list via the web endpoint
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as _THS
+
+class _ModelsHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def log_message(self, fmt, *args): pass
+    def do_GET(self):
+        raw = json.dumps({"data": [{"id": "m1", "display_name": "M1", "protocols": ["chat"]}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+_models_srv = _THS(("127.0.0.1", 0), _ModelsHandler)
+threading.Thread(target=_models_srv.serve_forever, daemon=True).start()
+_models_base = f"http://127.0.0.1:{_models_srv.server_address[1]}/v1"
+models_data = post("/api/apikey-models", {"api_key_base_url": _models_base, "api_key_text": "sk-x\n"})
+assert [m["id"] for m in models_data["models"]] == ["m1"], models_data
+_models_srv.shutdown()
 
 print("WEB OK", data["results"])
 server.shutdown()

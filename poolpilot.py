@@ -945,6 +945,104 @@ def build_api_key_accounts(
     return payloads
 
 
+def build_models_url(base_url: str) -> str:
+    """从 base_url 推出 OpenAI 兼容的 /models 地址。
+
+    与 sub2api 的 buildV1ModelsURL 保持一致：
+    已带 /v1 就补 /models，已带 /models 原样返回，否则补 /v1/models。
+    """
+    normalized = str(base_url or "").strip().rstrip("/")
+    if not normalized:
+        return ""
+    if normalized.endswith("/models"):
+        return normalized
+    if normalized.endswith("/v1"):
+        return normalized + "/models"
+    return normalized + "/v1/models"
+
+
+def fetch_supported_models(
+    base_url: str,
+    api_key: str = "",
+    proxy: str = "",
+    timeout: int = 25,
+    max_pages: int = 10,
+) -> dict[str, Any]:
+    """查询上游网关 `GET /models`，返回支持的模型列表。
+
+    返回 {"ok": True, "models": [{id, name, protocols}], "url": ...}，
+    失败时 ok=False 并带 error。
+    """
+    url = build_models_url(base_url)
+    result: dict[str, Any] = {"ok": False, "models": [], "url": url, "error": ""}
+    if not url:
+        result["error"] = "缺少 base_url"
+        return result
+    headers = {"Accept": "application/json"}
+    token = str(api_key or "").strip()
+    if token:
+        if token.lower().startswith("bearer "):
+            token = token[7:].strip()
+        headers["Authorization"] = f"Bearer {token}"
+    proxies = {"http": proxy, "https": proxy} if proxy else None
+
+    models: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    next_url = url
+    for _ in range(max(1, max_pages)):
+        try:
+            response = requests.get(next_url, headers=headers, timeout=timeout, proxies=proxies)
+        except requests.RequestException as exc:
+            result["error"] = f"请求失败：{exc}"
+            return result
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if response.status_code >= 400:
+            message = ""
+            if isinstance(body, dict):
+                message = str(body.get("error") or body.get("message") or "")
+                if isinstance(body.get("error"), dict):
+                    message = str(body["error"].get("message") or message)
+            if response.status_code in (401, 403):
+                message = message or "密钥无效或无权访问"
+            result["error"] = f"HTTP {response.status_code}: {message or response.text[:160]}"
+            return result
+        if isinstance(body, dict):
+            raw_items = body.get("data")
+            if not isinstance(raw_items, list):
+                raw_items = body.get("models")
+        elif isinstance(body, list):
+            raw_items = body
+        else:
+            raw_items = []
+        for raw in raw_items or []:
+            if isinstance(raw, str):
+                model_id, display_name, protocols = raw, "", []
+            elif isinstance(raw, dict):
+                model_id = str(raw.get("id") or raw.get("model") or raw.get("name") or "").strip()
+                display_name = str(raw.get("display_name") or raw.get("name") or "").strip()
+                raw_protocols = raw.get("protocols") or raw.get("supported_protocols") or []
+                protocols = [str(p) for p in raw_protocols if str(p).strip()] if isinstance(raw_protocols, list) else []
+            else:
+                continue
+            if not model_id or model_id in seen:
+                continue
+            seen.add(model_id)
+            models.append({"id": model_id, "name": display_name, "protocols": protocols})
+        # 兼容分页（例如 Bohrium 的 has_more / last_id）
+        has_more = bool(body.get("has_more")) if isinstance(body, dict) else False
+        last_id = body.get("last_id") if isinstance(body, dict) else None
+        if not has_more or not last_id:
+            break
+        separator = "&" if "?" in url else "?"
+        next_url = f"{url}{separator}after={last_id}"
+    result["ok"] = True
+    result["models"] = models
+    return result
+
+
 HUGGINGFACE_CREDITS_URL = "https://huggingface.co/api/settings/billing/credits"
 
 

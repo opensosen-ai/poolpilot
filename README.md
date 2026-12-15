@@ -135,7 +135,8 @@ gpt-5.5-codex=gpt-5.1-codex
 控制台顶部有两个标签页：**账号导入**（邮箱/密码/2FA）和 **API Key**（上游中转 key）。「API Key」标签用于把一行一个的上游 API Key 导入成 sub2api 的 `apikey` 账号：
 
 - **每行一个 key**，所有 key 共用一个 `base_url`
-- **供应商预设**：点「HuggingFace」一键填好 base_url、平台、前缀和默认模型映射，可再手动微调
+- **供应商预设**：点「HuggingFace」或「Bohrium」一键填好 base_url、平台、前缀和模型映射，可再手动微调
+- **获取支持模型**：调网关的 `GET /models` 列出全部模型 ID，可一键复制
 - **余额查询**：对 HuggingFace key 调 `GET /api/settings/billing/credits` 逐个查余额
 - 每个 key 生成一个账号，凭据写入 `credentials.base_url` + `credentials.api_key`
 - 账号名称按 `前缀-序号` 生成（如 `relay-1`、`relay-2`）；前缀留空时取 `base_url` 的主机名
@@ -166,17 +167,9 @@ kimi-k3.1-pro=moonshotai/Kimi-K3.1-Pro
 
 **Bohrium 预设**（base_url 为 `https://open.bohrium.com/openapi/model-gateway/v1`）：
 
-```text
-deepseek-v4-pro=deepseek-v4-pro-0813
-deepseek-v4.1-flash=deepseek-v4.1-flash
-deepseek-v4.1-flash-1017=deepseek-v4.1-flash-1017
-kimi-k3=kimi-k3
-kimi-k3.1-pro=kimi-k3.1-pro
-```
+Bohrium 的模型 ID 本身就是请求名，**不需要模型映射**，预设故意留空（sub2api 空映射 = 放行全部模型）。点「获取支持模型」可拉出当前网关支持的全部模型 ID（例如 `deepseek-v4.1-flash-1214`、`kimi-k3`、`glm-5.4`、`qwen4-max` 等）。
 
-Bohrium 网关按精确模型 ID 匹配，不认短别名：`deepseek-v4-pro` 直调会返回 `model_not_found`，必须映射到 `deepseek-v4-pro-0813`；其余 4 个同名直通。
-
-> ⚠️ 注意：sub2api 的 `model_mapping` 非空时是**白名单**语义——只有映射里列出的模型才会被调度到这个账号。上面只列了 5 个常用模型；再想用 Bohrium 的其他模型（列表见 `GET /models`，共 32 个 chat 模型）时，往「模型映射」里补一条 `模型名=模型名` 即可。
+> ⚠️ 注意：sub2api 的 `model_mapping` 非空时是**白名单**语义——只有映射里列出的模型才会被调度到这个账号。HuggingFace 预设只列了 5 个常用模型，想用其他模型时往「模型映射」里补一条 `模型名=模型名` 即可。
 
 ---
 

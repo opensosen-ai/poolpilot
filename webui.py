@@ -177,6 +177,8 @@ INDEX_HTML = r"""<!doctype html>
 
   /* ---------- misc states ---------- */
   .empty { color:var(--faint); font-size:13px; padding:16px; text-align:center; border:1px dashed var(--line); border-radius:11px; }
+  .key-out { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
+  .key-out .card-title { margin:0; }
   .field-inline { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
   .field-inline > div { flex:1; min-width:150px; }
   .field-inline label { margin-top:0; }
@@ -320,9 +322,20 @@ INDEX_HTML = r"""<!doctype html>
         <div class="multi-hint">留空则使用站点默认分组（gpt-free / 唯一分组）。</div>
 
         <button id="import_api_keys" class="btn">导入 API Key 账号</button>
+        <button id="fetch_models" type="button" class="btn ghost">获取支持模型</button>
         <button id="check_balance" type="button" class="btn ghost">查询余额（HuggingFace）</button>
         <div class="hint">使用页面上填写的站点地址与管理员凭据；站点、平台、分组等会一并保存到本地。</div>
       </div>
+    </div>
+
+    <div class="card" id="models_card" hidden>
+      <div class="key-out">
+        <div class="card-title">支持的模型 <span class="count" id="models_meta"></span></div>
+        <div style="display:flex;gap:8px">
+          <button id="copy_models" type="button" class="btn ghost btn-sm">复制模型 ID</button>
+        </div>
+      </div>
+      <div id="models_results" class="scroll-y"></div>
     </div>
 
     <div class="card" id="balance_card" hidden>
@@ -388,13 +401,7 @@ const PROVIDER_PRESETS = {
     base_url: 'https://open.bohrium.com/openapi/model-gateway/v1',
     platform: 'openai',
     prefix: 'bohrium',
-    model_mapping: [
-      'deepseek-v4-pro=deepseek-v4-pro-0813',
-      'deepseek-v4.1-flash=deepseek-v4.1-flash',
-      'deepseek-v4.1-flash-1017=deepseek-v4.1-flash-1017',
-      'kimi-k3=kimi-k3',
-      'kimi-k3.1-pro=kimi-k3.1-pro',
-    ].join('\n'),
+    // Bohrium 的模型 ID 就是请求名，不需要映射；空映射时 sub2api 放行全部模型。
   },
 };
 function applyPreset(name) {
@@ -403,7 +410,9 @@ function applyPreset(name) {
   $('api_key_base_url').value = preset.base_url;
   $('api_key_platform').value = preset.platform;
   if (preset.prefix) $('api_key_prefix').value = preset.prefix;
-  if (preset.model_mapping) $('api_key_model_mapping').value = preset.model_mapping;
+  // 预设没有映射时写空串：sub2api 空映射 = 放行全部模型。
+  // 不这样做的话，从带映射的预设切过来会残留旧映射（白名单），把其他模型全挡掉。
+  $('api_key_model_mapping').value = preset.model_mapping || '';
   document.querySelectorAll('.preset').forEach((btn) => btn.classList.toggle('active', btn.dataset.preset === name));
 }
 $('preset_row').innerHTML = Object.entries(PROVIDER_PRESETS)
@@ -670,6 +679,44 @@ $('import_api_keys').addEventListener('click', async () => {
     $('api_key_results').innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
     $('api_key_summary').innerHTML = '';
   } finally { $('import_api_keys').disabled = false; }
+});
+$('fetch_models').addEventListener('click', async () => {
+  const baseUrl = $('api_key_base_url').value.trim();
+  if (!baseUrl) { alert('请先填写 base_url'); return; }
+  $('fetch_models').disabled = true;
+  $('models_meta').textContent = '获取中…';
+  $('models_card').hidden = false;
+  try {
+    const resp = await fetch('/api/apikey-models', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({api_key_base_url: baseUrl, api_key_text: $('api_key_text').value, proxy: $('proxy').value.trim()})
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || '获取失败');
+    const models = data.models || [];
+    $('models_meta').textContent = `${models.length} 个模型` + (data.url ? ` · ${data.url}` : '');
+    if (!models.length) {
+      $('models_results').innerHTML = '<div class="empty">网关返回了空模型列表</div>';
+      return;
+    }
+    const rows = models.map((m, i) => {
+      const proto = (m.protocols || []).join(', ');
+      return `<tr><td>${i+1}</td><td><code>${escapeHtml(m.id)}</code></td><td>${escapeHtml(m.name || '')}</td><td>${escapeHtml(proto)}</td></tr>`;
+    }).join('');
+    $('models_results').innerHTML = `<table><thead><tr><th>#</th><th>模型 ID</th><th>名称</th><th>协议</th></tr></thead><tbody>${rows}</tbody></table>`;
+  } catch (err) {
+    $('models_meta').textContent = '错误';
+    $('models_results').innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
+  } finally { $('fetch_models').disabled = false; }
+});
+$('copy_models').addEventListener('click', async () => {
+  const ids = Array.from(document.querySelectorAll('#models_results tbody tr code')).map((el) => el.textContent);
+  if (!ids.length) { alert('还没有模型列表'); return; }
+  try {
+    await navigator.clipboard.writeText(ids.join('\n'));
+    $('copy_models').textContent = '已复制';
+    setTimeout(() => { $('copy_models').textContent = '复制模型 ID'; }, 1500);
+  } catch (err) { $('models_meta').textContent = '复制失败: ' + err.message; }
 });
 $('check_balance').addEventListener('click', async () => {
   const text = $('api_key_text').value.trim();
@@ -1194,6 +1241,30 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(500, {"error": str(exc)})
             return
 
+        if path == "/api/apikey-models":
+            try:
+                base_url = str(payload.get("api_key_base_url") or self.server.cfg.get("api_key_base_url") or "").strip()  # type: ignore[attr-defined]
+                if not base_url:
+                    self._json(400, {"error": "请先填写 base_url"})
+                    return
+                keys, _ = core.parse_api_key_lines(payload.get("api_key_text") or "")
+                result = core.fetch_supported_models(
+                    base_url,
+                    api_key=keys[0] if keys else "",
+                    proxy=str(payload.get("proxy") or ""),
+                )
+                if not result.get("ok"):
+                    self._json(502, {"error": result.get("error") or "获取模型列表失败", "url": result.get("url", "")})
+                    return
+                self._json(200, {
+                    "models": result.get("models", []),
+                    "total": len(result.get("models", [])),
+                    "url": result.get("url", ""),
+                })
+            except Exception as exc:  # noqa: BLE001
+                self._json(500, {"error": str(exc)})
+            return
+
         if path == "/api/apikey-balance":
             try:
                 keys, _ = core.parse_api_key_lines(payload.get("api_key_text") or "")
@@ -1238,7 +1309,12 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(400, {"error": "没有可导入的 API Key" + ("：" + "；".join(errors[:3]) if errors else "")})
                     return
                 try:
-                    model_mapping = core.parse_model_mapping(payload.get("model_mapping") or "")
+                    # API Key 标签页有自己的映射框（api_key_model_mapping）；
+                    # 前端会同时带上账号导入页的 model_mapping，优先用前者。
+                    raw_mapping = payload.get("api_key_model_mapping")
+                    if raw_mapping is None:
+                        raw_mapping = payload.get("model_mapping")
+                    model_mapping = core.parse_model_mapping(raw_mapping or "")
                 except ValueError as exc:
                     self._json(400, {"error": f"模型映射格式错误：{exc}"})
                     return
