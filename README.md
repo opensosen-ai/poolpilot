@@ -139,7 +139,7 @@ gpt-5.5-codex=gpt-5.1-codex
 - **每行一个 key**，所有 key 共用一个 `base_url`
 - **供应商预设**：点「HuggingFace」或「Bohrium」一键填好 base_url、平台、前缀和模型映射，可再手动微调
 - **获取支持模型**：调网关的 `GET /models` 列出全部模型 ID，可一键复制
-- **余额查询**：对 HuggingFace key 调 `GET /api/settings/billing/credits` 逐个查余额
+- **余额查询**：HF 页签调 `GET https://huggingface.co/api/settings/billing/credits`；BOH 页签调 `GET {base_url}/billing/balance`（默认 `https://open.bohrium.com/openapi/model-gateway/v1/billing/balance`，`Authorization: Bearer <api_key>`，返回 `balance` / `balance_cny` / `currency` / `photon` / `user_id`）
 - 每个 key 生成一个账号，凭据写入 `credentials.base_url` + `credentials.api_key`
 - 账号名称按 `前缀-序号` 生成（如 `relay-1`、`relay-2`）；前缀留空时取 `base_url` 的主机名
 - 平台可选 `openai` / `anthropic` / `gemini` / `grok`

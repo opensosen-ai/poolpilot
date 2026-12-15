@@ -502,6 +502,7 @@ INDEX_HTML = r"""<!doctype html>
             <button id="boh_import" class="btn">导入 BOH 密钥</button>
             <div class="btn-row">
               <button id="boh_fetch_models" type="button" class="btn ghost">获取支持模型</button>
+              <button id="boh_check_balance" type="button" class="btn ghost">查询余额</button>
             </div>
           </div>
         </div>
@@ -511,6 +512,10 @@ INDEX_HTML = r"""<!doctype html>
             <button id="boh_copy_models" type="button" class="btn ghost btn-sm">复制模型 ID</button>
           </div>
           <div id="boh_models_results" class="scroll-y table-wrap"></div>
+        </div>
+        <div class="card" id="boh_balance_card" hidden>
+          <div class="card-title">余额查询 <span class="count" id="boh_balance_meta"></span></div>
+          <div id="boh_balance_results" class="table-wrap"></div>
         </div>
         <div class="card">
           <div class="card-title">导入结果 <span class="count" id="boh_status">等待任务…</span></div>
@@ -882,15 +887,17 @@ async function updateScanSchedule() {
 const PROVIDERS = {
   hf: {
     text: 'hf_api_key_text', base: 'hf_base_url', prefix: 'hf_prefix', mapping: 'hf_model_mapping',
-    importBtn: 'hf_import', fetchBtn: 'hf_fetch_models',
+    importBtn: 'hf_import', fetchBtn: 'hf_fetch_models', checkBalanceBtn: 'hf_check_balance',
     status: 'hf_status', summary: 'hf_summary', results: 'hf_results',
     modelsCard: 'hf_models_card', modelsMeta: 'hf_models_meta', modelsResults: 'hf_models_results', copyBtn: 'hf_copy_models',
+    balanceCard: 'hf_balance_card', balanceMeta: 'hf_balance_meta', balanceResults: 'hf_balance_results',
   },
   boh: {
     text: 'boh_api_key_text', base: 'boh_base_url', prefix: 'boh_prefix', mapping: 'boh_model_mapping',
-    importBtn: 'boh_import', fetchBtn: 'boh_fetch_models',
+    importBtn: 'boh_import', fetchBtn: 'boh_fetch_models', checkBalanceBtn: 'boh_check_balance',
     status: 'boh_status', summary: 'boh_summary', results: 'boh_results',
     modelsCard: 'boh_models_card', modelsMeta: 'boh_models_meta', modelsResults: 'boh_models_results', copyBtn: 'boh_copy_models',
+    balanceCard: 'boh_balance_card', balanceMeta: 'boh_balance_meta', balanceResults: 'boh_balance_results',
   },
 };
 const lastModels = { hf: [], boh: [] };
@@ -984,37 +991,23 @@ Object.keys(PROVIDERS).forEach((kind) => {
   });
 });
 
-/* ---------- HF 余额查询 ---------- */
-$('hf_check_balance').addEventListener('click', async () => {
-  const text = $('hf_api_key_text').value.trim();
-  if (!text) { alert('请先粘贴 API Key，每行一个'); return; }
-  $('hf_check_balance').disabled = true;
-  $('hf_balance_meta').textContent = '查询中…';
-  $('hf_balance_card').hidden = false;
-  try {
-    const resp = await fetch('/api/apikey-balance', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({api_key_text: text, proxy: $('proxy').value.trim()})
-    });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.error || '查询失败');
-    const items = data.items || [];
-    const okCount = items.filter((item) => item.ok).length;
-    $('hf_balance_meta').textContent = `${items.length} 个 key，成功 ${okCount}，失败 ${items.length - okCount}`;
-    const rows = items.map((item, i) => {
-      const short = item.key.length > 18 ? item.key.slice(0, 10) + '…' + item.key.slice(-4) : item.key;
-      const credit = item.ok ? formatCredit(item) : '';
-      return `<tr><td>${i+1}</td><td>${escapeHtml(short)}</td><td class="${item.ok ? 'ok' : 'bad'}">${item.ok ? '有效' : '失败'}</td><td>${escapeHtml(credit)}</td><td>${escapeHtml(item.error || '')}</td></tr>`;
-    }).join('');
-    $('hf_balance_results').innerHTML = rows
-      ? `<table><thead><tr><th>#</th><th>Key</th><th>状态</th><th>余额</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`
-      : '<div class="empty">没有结果</div>';
-  } catch (err) {
-    $('hf_balance_meta').textContent = '错误';
-    $('hf_balance_results').innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
-  } finally { $('hf_check_balance').disabled = false; }
-});
+/* ---------- 余额查询（HF / BOH 共用） ---------- */
+function formatBohriumCredit(item) {
+  const raw = item.raw || {};
+  const balance = item.balance ?? raw.balance;
+  const cny = item.balance_cny ?? raw.balance_cny;
+  const currency = item.currency ?? raw.currency ?? '';
+  const photon = item.photon ?? raw.photon;
+  const parts = [];
+  if (balance !== undefined) parts.push(`${balance}${currency ? ' ' + currency : ''}`);
+  if (cny !== undefined && String(cny) !== String(balance)) parts.push(`≈ ${cny} CNY`);
+  if (photon !== undefined) parts.push(`光子 ${photon}`);
+  return parts.length ? parts.join(' · ') : JSON.stringify(raw);
+}
 function formatCredit(item) {
+  if (item.kind === 'boh') {
+    return formatBohriumCredit(item);
+  }
   const raw = item.raw || {};
   if (typeof raw === 'object' && raw !== null) {
     const credits = raw.credits;
@@ -1028,6 +1021,43 @@ function formatCredit(item) {
   }
   return JSON.stringify(raw);
 }
+Object.keys(PROVIDERS).forEach((kind) => {
+  const cfg = PROVIDERS[kind];
+  $(cfg.checkBalanceBtn).addEventListener('click', async () => {
+    const text = $(cfg.text).value.trim();
+    if (!text) { alert('请先粘贴 API Key，每行一个'); return; }
+    $(cfg.checkBalanceBtn).disabled = true;
+    $(cfg.balanceMeta).textContent = '查询中…';
+    $(cfg.balanceCard).hidden = false;
+    try {
+      const resp = await fetch('/api/apikey-balance', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+          api_key_kind: kind,
+          api_key_base_url: $(cfg.base).value.trim(),
+          api_key_text: text,
+          proxy: $('proxy').value.trim(),
+        })
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || '查询失败');
+      const items = data.items || [];
+      const okCount = items.filter((item) => item.ok).length;
+      $(cfg.balanceMeta).textContent = `${items.length} 个 key，成功 ${okCount}，失败 ${items.length - okCount}`;
+      const rows = items.map((item, i) => {
+        const short = item.key.length > 18 ? item.key.slice(0, 10) + '…' + item.key.slice(-4) : item.key;
+        const credit = item.ok ? formatCredit(item) : '';
+        return `<tr><td>${i+1}</td><td>${escapeHtml(short)}</td><td class="${item.ok ? 'ok' : 'bad'}">${item.ok ? '有效' : '失败'}</td><td>${escapeHtml(credit)}</td><td>${escapeHtml(item.error || '')}</td></tr>`;
+      }).join('');
+      $(cfg.balanceResults).innerHTML = rows
+        ? `<table><thead><tr><th>#</th><th>Key</th><th>状态</th><th>余额</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`
+        : '<div class="empty">没有结果</div>';
+    } catch (err) {
+      $(cfg.balanceMeta).textContent = '错误';
+      $(cfg.balanceResults).innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
+    } finally { $(cfg.checkBalanceBtn).disabled = false; }
+  });
+});
 
 /* ---------- 事件绑定 ---------- */
 $('load_groups').addEventListener('click', () => refreshGroups('status'));
@@ -1529,7 +1559,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not keys:
                     self._json(400, {"error": "没有可查询的 API Key"})
                     return
-                items = [core.query_huggingface_credit(key, proxy=str(payload.get("proxy") or "")) for key in keys]
+                kind = str(payload.get("api_key_kind") or "hf").strip().lower()
+                base_url = str(payload.get("api_key_base_url") or "").strip()
+                proxy = str(payload.get("proxy") or "")
+                items = [
+                    core.query_api_key_balance(kind, key, base_url=base_url, proxy=proxy)
+                    for key in keys
+                ]
                 self._json(200, {"items": items})
             except Exception as exc:  # noqa: BLE001
                 self._json(500, {"error": str(exc)})

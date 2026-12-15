@@ -1213,6 +1213,22 @@ def fetch_supported_models(
 
 
 HUGGINGFACE_CREDITS_URL = "https://huggingface.co/api/settings/billing/credits"
+BOHRIUM_BALANCE_PATH = "/billing/balance"
+BOHRIUM_DEFAULT_BASE_URL = "https://open.bohrium.com/openapi/model-gateway/v1"
+
+
+def _extract_api_error(body: Any, fallback: str = "") -> str:
+    """从上游错误响应里取出可读的错误信息（兼容 {"error": {"message": ...}}）。"""
+    message = ""
+    if isinstance(body, dict):
+        err = body.get("error")
+        if isinstance(err, dict):
+            message = str(err.get("message") or err.get("code") or "")
+        elif err:
+            message = str(err)
+        if not message:
+            message = str(body.get("message") or "")
+    return message or fallback
 
 
 def query_huggingface_credit(key: str, proxy: str = "", timeout: int = 20) -> dict[str, Any]:
@@ -1222,7 +1238,7 @@ def query_huggingface_credit(key: str, proxy: str = "", timeout: int = 20) -> di
     Authorization: Bearer hf_xxx
     """
     token = str(key or "").strip()
-    result: dict[str, Any] = {"key": token, "ok": False, "error": ""}
+    result: dict[str, Any] = {"key": token, "ok": False, "error": "", "kind": "hf"}
     proxies = {"http": proxy, "https": proxy} if proxy else None
     try:
         response = requests.get(
@@ -1239,12 +1255,10 @@ def query_huggingface_credit(key: str, proxy: str = "", timeout: int = 20) -> di
     except ValueError:
         body = {}
     if response.status_code >= 400:
-        message = ""
-        if isinstance(body, dict):
-            message = str(body.get("error") or body.get("message") or "")
+        message = _extract_api_error(body, response.text[:160])
         if response.status_code == 401:
             message = message or "密钥无效或已过期"
-        result["error"] = f"HTTP {response.status_code}: {message or response.text[:160]}"
+        result["error"] = f"HTTP {response.status_code}: {message}"
         return result
     result["ok"] = True
     if isinstance(body, dict):
@@ -1256,6 +1270,72 @@ def query_huggingface_credit(key: str, proxy: str = "", timeout: int = 20) -> di
     else:
         result["raw"] = body
     return result
+
+
+def build_bohrium_balance_url(base_url: str = "") -> str:
+    """从 Bohrium 的 base_url 推出余额地址：{base}/billing/balance。"""
+    normalized = str(base_url or "").strip().rstrip("/") or BOHRIUM_DEFAULT_BASE_URL
+    if normalized.endswith(BOHRIUM_BALANCE_PATH):
+        return normalized
+    return normalized + BOHRIUM_BALANCE_PATH
+
+
+def query_bohrium_balance(
+    key: str,
+    base_url: str = "",
+    proxy: str = "",
+    timeout: int = 20,
+) -> dict[str, Any]:
+    """查询单个 Bohrium API Key 的余额。
+
+    GET {base_url}/billing/balance
+    Authorization: Bearer cpa_xxx
+    响应示例：{"balance":"0.00","balance_cny":"0.00","currency":"CNY","photon":3965,"user_id":4807681}
+    """
+    token = str(key or "").strip()
+    url = build_bohrium_balance_url(base_url)
+    result: dict[str, Any] = {"key": token, "ok": False, "error": "", "kind": "boh", "url": url}
+    proxies = {"http": proxy, "https": proxy} if proxy else None
+    try:
+        response = requests.get(
+            url,
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            timeout=timeout,
+            proxies=proxies,
+        )
+    except requests.RequestException as exc:
+        result["error"] = f"请求失败：{exc}"
+        return result
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    if response.status_code >= 400:
+        message = _extract_api_error(body, response.text[:160])
+        if response.status_code == 401:
+            message = message or "密钥无效或已过期"
+        result["error"] = f"HTTP {response.status_code}: {message}"
+        return result
+    result["ok"] = True
+    if isinstance(body, dict):
+        for field in ("balance", "balance_cny", "currency", "photon", "user_id"):
+            if field in body:
+                result[field] = body[field]
+    result["raw"] = body
+    return result
+
+
+def query_api_key_balance(
+    kind: str,
+    key: str,
+    base_url: str = "",
+    proxy: str = "",
+    timeout: int = 20,
+) -> dict[str, Any]:
+    """按供应商类型查询单个 key 的余额。kind: hf / boh。"""
+    if str(kind or "").strip().lower() == "boh":
+        return query_bohrium_balance(key, base_url=base_url, proxy=proxy, timeout=timeout)
+    return query_huggingface_credit(key, proxy=proxy, timeout=timeout)
 
 
 def import_api_key_accounts_cli(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
