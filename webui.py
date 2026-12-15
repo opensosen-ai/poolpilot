@@ -383,6 +383,19 @@ const PROVIDER_PRESETS = {
       'kimi-k3.1-pro=moonshotai/Kimi-K3.1-Pro',
     ].join('\n'),
   },
+  bohrium: {
+    label: 'Bohrium',
+    base_url: 'https://open.bohrium.com/openapi/model-gateway/v1',
+    platform: 'openai',
+    prefix: 'bohrium',
+    model_mapping: [
+      'deepseek-v4-pro=deepseek-v4-pro-0813',
+      'deepseek-v4.1-flash=deepseek-v4.1-flash',
+      'deepseek-v4.1-flash-1017=deepseek-v4.1-flash-1017',
+      'kimi-k3=kimi-k3',
+      'kimi-k3.1-pro=kimi-k3.1-pro',
+    ].join('\n'),
+  },
 };
 function applyPreset(name) {
   const preset = PROVIDER_PRESETS[name];

@@ -164,6 +164,20 @@ kimi-k3=moonshotai/Kimi-K3
 kimi-k3.1-pro=moonshotai/Kimi-K3.1-Pro
 ```
 
+**Bohrium 预设**（base_url 为 `https://open.bohrium.com/openapi/model-gateway/v1`）：
+
+```text
+deepseek-v4-pro=deepseek-v4-pro-0813
+deepseek-v4.1-flash=deepseek-v4.1-flash
+deepseek-v4.1-flash-1017=deepseek-v4.1-flash-1017
+kimi-k3=kimi-k3
+kimi-k3.1-pro=kimi-k3.1-pro
+```
+
+Bohrium 网关按精确模型 ID 匹配，不认短别名：`deepseek-v4-pro` 直调会返回 `model_not_found`，必须映射到 `deepseek-v4-pro-0813`；其余 4 个同名直通。
+
+> ⚠️ 注意：sub2api 的 `model_mapping` 非空时是**白名单**语义——只有映射里列出的模型才会被调度到这个账号。上面只列了 5 个常用模型；再想用 Bohrium 的其他模型（列表见 `GET /models`，共 32 个 chat 模型）时，往「模型映射」里补一条 `模型名=模型名` 即可。
+
 ---
 
 ## 配置与数据
