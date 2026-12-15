@@ -1817,7 +1817,7 @@ class Handler(BaseHTTPRequestHandler):
                     for item in payloads:
                         item["group_ids"] = group_ids
                 store_path = _apikey_store_path(self.server.cfg)  # type: ignore[attr-defined]
-                legacy_ids = apikey_vault.account_id_map(store_path)
+                legacy_ids = apikey_vault.account_ids_map(store_path)
                 response = _admin_from_values(payload, self.server.cfg).import_api_key_accounts_dedup(payloads, legacy_account_ids=legacy_ids)  # type: ignore[attr-defined]
                 results = [
                     {
@@ -1830,24 +1830,43 @@ class Handler(BaseHTTPRequestHandler):
                     for item in (response.get("results") or [])
                 ]
                 # 保存成功导入的明文 key 到本地密钥库（供已入库 key 余额查询 / 去重）
-                saved_by_hash = {
-                    str(item.get("key_hash") or ""): item
-                    for item in (response.get("results") or [])
-                    if item.get("success")
-                }
+                # 一把 key 可能对应多个账号（重复账号），这里收集全部 account_id
+                ids_by_hash: dict[str, list[int]] = {}
+                name_by_hash: dict[str, str] = {}
+                for item in response.get("results") or []:
+                    if not item.get("success"):
+                        continue
+                    key_hash = str(item.get("key_hash") or "")
+                    if not key_hash:
+                        continue
+                    aids = ids_by_hash.setdefault(key_hash, [])
+                    aid = item.get("account_id")
+                    if aid is not None:
+                        try:
+                            aid_int = int(aid)
+                            if aid_int not in aids:
+                                aids.append(aid_int)
+                        except (TypeError, ValueError):
+                            pass
+                    if item.get("name"):
+                        name_by_hash.setdefault(key_hash, str(item.get("name")))
                 vault_entries = []
                 for item_payload in payloads:
                     credentials = item_payload.get("credentials") or {}
                     api_key = str(credentials.get("api_key") or "")
-                    matched = saved_by_hash.get(core.api_key_fingerprint(api_key))
-                    if not matched:
+                    key_hash = core.api_key_fingerprint(api_key)
+                    if key_hash not in ids_by_hash:
                         continue
-                    vault_entries.append({
+                    ids = ids_by_hash[key_hash]
+                    entry: dict = {
                         "api_key": api_key,
                         "base_url": credentials.get("base_url") or "",
-                        "name": matched.get("name") or item_payload.get("name") or "",
-                        "account_id": matched.get("account_id"),
-                    })
+                        "name": name_by_hash.get(key_hash) or item_payload.get("name") or "",
+                    }
+                    if ids:
+                        entry["account_ids"] = ids
+                        entry["account_id"] = ids[0]
+                    vault_entries.append(entry)
                 if vault_entries:
                     apikey_vault.upsert(store_path, vault_entries)
                 # 导入成功的 key 从输入框清除，只保留失败的行以便重试

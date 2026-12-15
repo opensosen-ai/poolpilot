@@ -70,12 +70,27 @@ def _normalize_entry(raw: Any) -> dict[str, Any] | None:
         value = raw.get(field)
         if value not in (None, ""):
             entry[field] = str(value)
+    ids: list[int] = []
+    raw_ids = raw.get("account_ids")
+    if isinstance(raw_ids, (list, tuple)):
+        for value in raw_ids:
+            try:
+                aid = int(value)
+            except (TypeError, ValueError):
+                continue
+            if aid not in ids:
+                ids.append(aid)
     account_id = raw.get("account_id")
     if account_id not in (None, ""):
         try:
-            entry["account_id"] = int(account_id)
+            aid = int(account_id)
+            if aid not in ids:
+                ids.append(aid)
         except (TypeError, ValueError):
             pass
+    if ids:
+        entry["account_ids"] = ids
+        entry["account_id"] = ids[0]
     if raw.get("updated_at"):
         entry["updated_at"] = str(raw.get("updated_at"))
     return entry
@@ -130,7 +145,11 @@ def save(path: str | Path, keys: dict[str, dict[str, Any]]) -> None:
 
 
 def upsert(path: str | Path, entries: list[dict[str, Any]] | dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Insert or update entries; fields not provided keep their existing values."""
+    """Insert or update entries; fields not provided keep their existing values.
+
+    `account_ids` (list[int]) is merged with any existing ids in the entry;
+    `account_id` is kept as the first id for backward compatibility.
+    """
     if isinstance(entries, dict):
         entries = [entries]
     with _LOCK:
@@ -142,10 +161,24 @@ def upsert(path: str | Path, entries: list[dict[str, Any]] | dict[str, Any]) -> 
                 continue
             key_hash = fingerprint(entry["api_key"])
             current = dict(keys.get(key_hash) or {})
-            for field in ("api_key", "base_url", "name", "account_id"):
+            existing_ids = list(current.get("account_ids") or [])
+            if not existing_ids and current.get("account_id") is not None:
+                try:
+                    existing_ids = [int(current["account_id"])]
+                except (TypeError, ValueError):
+                    existing_ids = []
+            incoming_ids = list(entry.get("account_ids") or [])
+            merged_ids = list(existing_ids)
+            for aid in incoming_ids:
+                if aid not in merged_ids:
+                    merged_ids.append(aid)
+            for field in ("api_key", "base_url", "name"):
                 value = entry.get(field)
                 if value not in (None, ""):
                     current[field] = value
+            if merged_ids:
+                current["account_ids"] = merged_ids
+                current["account_id"] = merged_ids[0]
             current["updated_at"] = now_iso()
             keys[key_hash] = current
             changed = True
@@ -154,12 +187,42 @@ def upsert(path: str | Path, entries: list[dict[str, Any]] | dict[str, Any]) -> 
         return keys
 
 
+def set_account_ids(path: str | Path, key_hash: str, account_ids: list[int]) -> bool:
+    """Replace the account ids of an entry (exact set, no merge)."""
+    wanted = []
+    for value in account_ids or []:
+        try:
+            aid = int(value)
+        except (TypeError, ValueError):
+            continue
+        if aid not in wanted:
+            wanted.append(aid)
+    with _LOCK:
+        keys = load(path)
+        entry = keys.get(str(key_hash).strip().lower())
+        if not entry:
+            return False
+        if wanted:
+            entry["account_ids"] = wanted
+            entry["account_id"] = wanted[0]
+        else:
+            entry.pop("account_ids", None)
+            entry.pop("account_id", None)
+        entry["updated_at"] = now_iso()
+        save(path, keys)
+        return True
+
+
 def remove(
     path: str | Path,
     hashes: list[str] | set[str] | None = None,
     account_ids: list[int] | set[int] | None = None,
 ) -> list[str]:
-    """Delete entries matching key hashes and/or sub2api account ids."""
+    """Delete entries matching key hashes and/or sub2api account ids.
+
+    When only account ids are given, those ids are removed from each entry's
+    account_ids; the entry itself is deleted only when no ids remain.
+    """
     wanted_hashes = {str(item).strip().lower() for item in (hashes or []) if str(item).strip()}
     wanted_ids: set[int] = set()
     for item in account_ids or []:
@@ -170,25 +233,65 @@ def remove(
     with _LOCK:
         keys = load(path)
         removed: list[str] = []
+        changed = False
         for key_hash, entry in list(keys.items()):
-            if key_hash in wanted_hashes or entry.get("account_id") in wanted_ids:
+            if key_hash in wanted_hashes:
                 keys.pop(key_hash, None)
                 removed.append(key_hash)
-        if removed:
+                changed = True
+                continue
+            if not wanted_ids:
+                continue
+            ids = list(entry.get("account_ids") or [])
+            if not ids and entry.get("account_id") is not None:
+                try:
+                    ids = [int(entry["account_id"])]
+                except (TypeError, ValueError):
+                    ids = []
+            if not (wanted_ids & set(ids)):
+                continue
+            remaining = [aid for aid in ids if aid not in wanted_ids]
+            changed = True
+            if remaining:
+                entry["account_ids"] = remaining
+                entry["account_id"] = remaining[0]
+                entry["updated_at"] = now_iso()
+            else:
+                keys.pop(key_hash, None)
+                removed.append(key_hash)
+        if changed:
             save(path, keys)
         return removed
 
 
 def account_id_map(path: str | Path) -> dict[str, int]:
-    """Return {key_hash: account_id} for entries that carry an account_id."""
+    """Return {key_hash: first account_id} for entries that carry account ids."""
     result: dict[str, int] = {}
     for key_hash, entry in load(path).items():
-        account_id = entry.get("account_id")
-        if account_id is not None:
+        ids = entry.get("account_ids") or ([entry.get("account_id")] if entry.get("account_id") is not None else [])
+        if ids:
             try:
-                result[key_hash] = int(account_id)
+                result[key_hash] = int(ids[0])
             except (TypeError, ValueError):
                 continue
+    return result
+
+
+def account_ids_map(path: str | Path) -> dict[str, list[int]]:
+    """Return {key_hash: [account_id, ...]} for all entries that carry account ids."""
+    result: dict[str, list[int]] = {}
+    for key_hash, entry in load(path).items():
+        ids = entry.get("account_ids") or ([entry.get("account_id")] if entry.get("account_id") is not None else [])
+        cleaned: list[int] = []
+        for value in ids:
+            try:
+                aid = int(value)
+            except (TypeError, ValueError):
+                continue
+            if aid not in cleaned:
+                cleaned.append(aid)
+        if cleaned:
+            result[key_hash] = cleaned
     return result
 
 
@@ -198,6 +301,13 @@ def lookup_by_account_id(path: str | Path, account_id: int) -> tuple[str, dict[s
     except (TypeError, ValueError):
         return None
     for key_hash, entry in load(path).items():
-        if entry.get("account_id") == wanted:
+        ids = entry.get("account_ids") or ([entry.get("account_id")] if entry.get("account_id") is not None else [])
+        if wanted in [int(x) for x in ids if str(x).lstrip("-").isdigit()]:
             return key_hash, entry
     return None
+
+
+def key_hash_for_account(path: str | Path, account_id: int) -> str:
+    """Return the key hash associated with an account id, or ''."""
+    found = lookup_by_account_id(path, account_id)
+    return found[0] if found else ""

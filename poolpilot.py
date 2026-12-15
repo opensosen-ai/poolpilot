@@ -675,7 +675,7 @@ class Sub2APIAdmin:
         data = self._request("GET", path)
         return data if isinstance(data, list) else []
 
-    def list_accounts(self, platform: str = "openai", account_type: str = "oauth") -> list[dict[str, Any]]:
+    def list_accounts(self, platform: str = "openai", account_type: str = "oauth", sort_by: str = "", sort_order: str = "") -> list[dict[str, Any]]:
         accounts: list[dict[str, Any]] = []
         page = 1
         while True:
@@ -684,6 +684,8 @@ class Sub2APIAdmin:
                 query += f"&platform={platform}"
             if account_type:
                 query += f"&type={account_type}"
+            if sort_by:
+                query += f"&sort_by={sort_by}&sort_order={sort_order or 'asc'}"
             query += "&lite=1"
             data = self._request("GET", query)
             if not isinstance(data, dict):
@@ -764,16 +766,21 @@ class Sub2APIAdmin:
     def delete_account(self, account_id: int) -> None:
         self._request("DELETE", f"/api/v1/admin/accounts/{account_id}")
 
-    def export_api_key_accounts(self) -> list[dict[str, Any]]:
+    def export_api_key_accounts(self, sort_by: str = "", sort_order: str = "") -> list[dict[str, Any]]:
         """导出全部 apikey 账号（含明文 credentials.api_key）。
 
         sub2api 的列表接口会脱敏剔除 api_key，只有 /admin/accounts/data（导出）
         会带完整凭据。用于把「上线指纹方案之前导入」的旧账号的明文 key 补回
         本地密钥库（有 fingerprint / 余额查询 / 去重都需要它）。
+        导出接口没有账号 id 字段，但它和列表接口支持同一套 sort_by/sort_order
+        （例如 sort_by=id&sort_order=asc），两者按同序返回即可逐位配对得到 id。
         该接口在 sub2api 开启了 step-up 二次验证时会拒绝 admin API Key，
         此时抛出 Sub2APIError，由调用方决定如何提示。
         """
-        data = self._request("GET", "/api/v1/admin/accounts/data?type=apikey&include_proxies=0")
+        query = "/api/v1/admin/accounts/data?type=apikey&include_proxies=0"
+        if sort_by:
+            query += f"&sort_by={sort_by}&sort_order={sort_order or 'asc'}"
+        data = self._request("GET", query)
         if not isinstance(data, dict):
             return []
         accounts = data.get("accounts") or []
@@ -785,9 +792,9 @@ class Sub2APIAdmin:
             return {"total": 0, "success": 0, "failed": 0, "results": []}
         return self.create_batch(payloads)
 
-    def list_api_key_accounts(self) -> list[dict[str, Any]]:
+    def list_api_key_accounts(self, sort_by: str = "", sort_order: str = "") -> list[dict[str, Any]]:
         """列出已存在的 apikey 账号（用于按 base_url + api_key 去重）。"""
-        return self.list_accounts(platform="", account_type="apikey")
+        return self.list_accounts(platform="", account_type="apikey", sort_by=sort_by, sort_order=sort_order)
 
     @staticmethod
     def _api_key_identity(credentials: dict[str, Any], extra: dict[str, Any] | None = None) -> tuple[str, str] | None:
@@ -810,13 +817,15 @@ class Sub2APIAdmin:
         self,
         payloads: list[dict[str, Any]],
         existing: list[dict[str, Any]] | None = None,
-        legacy_account_ids: dict[str, int] | None = None,
+        legacy_account_ids: dict[str, list[int]] | dict[str, int] | None = None,
     ) -> dict[str, Any]:
         """导入 apikey 账号：base_url + key 指纹已存在时只更新，不重复创建。
 
-        legacy_account_ids: {key_hash: account_id}，来自本地 apikey 密钥库，
+        legacy_account_ids: {key_hash: [account_id, ...]}，来自本地 apikey 密钥库，
         用于关联「上线指纹方案之前导入」的旧账号（其 extra 里没有指纹）。
-        命中后会走更新并顺带把指纹写进 extra，之后就能正常匹配。
+        一把 key 可能对应多个重复账号，所以命中后更新全部对应账号，并把指纹
+        写进它们的 extra，之后就能直接按指纹匹配。
+        兼容旧的 {key_hash: account_id} 单值形式。
 
         返回 {"total","success","failed","created","updated","skipped","results"}，
         results 每项带 action = created / updated / skipped / failed 和 key_hash。
@@ -825,7 +834,7 @@ class Sub2APIAdmin:
             return {"total": 0, "success": 0, "failed": 0, "created": 0, "updated": 0, "skipped": 0, "results": []}
 
         pool = list(existing) if existing is not None else self.list_api_key_accounts()
-        by_identity: dict[tuple[str, str], dict[str, Any]] = {}
+        by_identity: dict[tuple[str, str], list[dict[str, Any]]] = {}
         by_account_id: dict[int, dict[str, Any]] = {}
         for account in pool:
             try:
@@ -834,7 +843,26 @@ class Sub2APIAdmin:
                 pass
             identity = self._api_key_identity(account.get("credentials") or {}, account.get("extra") or {})
             if identity:
-                by_identity.setdefault(identity, account)
+                bucket = by_identity.setdefault(identity, [])
+                if account not in bucket:
+                    bucket.append(account)
+
+        def legacy_ids_for(key_hash: str) -> list[int]:
+            if not key_hash or not legacy_account_ids:
+                return []
+            raw = legacy_account_ids.get(key_hash)
+            if raw is None:
+                return []
+            values = raw if isinstance(raw, (list, tuple, set)) else [raw]
+            ids: list[int] = []
+            for value in values:
+                try:
+                    aid = int(value)
+                except (TypeError, ValueError):
+                    continue
+                if aid not in ids:
+                    ids.append(aid)
+            return ids
 
         to_create: list[dict[str, Any]] = []
         results: list[dict[str, Any]] = []
@@ -845,60 +873,62 @@ class Sub2APIAdmin:
             identity = self._api_key_identity(credentials, payload.get("extra") or {})
             key_hash = identity[1] if identity else ""
             name = str(payload.get("name") or "")
-            target = by_identity.get(identity) if identity else None
-            if not target and key_hash and legacy_account_ids:
-                legacy_id = legacy_account_ids.get(key_hash)
-                if legacy_id is not None:
-                    candidate = by_account_id.get(int(legacy_id))
-                    if candidate is not None:
-                        target = candidate
-            if not target:
+            targets: list[dict[str, Any]] = list(by_identity.get(identity, [])) if identity else []
+            if key_hash:
+                # 同一把 key 可能对应多个账号（重复账号）：只要指纹匹配，全部更新；
+                # 本地密钥库里记录的旧账号也一并纳入（旧账号 extra 还没写指纹）。
+                for aid in legacy_ids_for(key_hash):
+                    candidate = by_account_id.get(aid)
+                    if candidate is not None and candidate not in targets:
+                        targets.append(candidate)
+            if not targets:
                 to_create.append(payload)
                 continue
-            account_id = target.get("id")
-            # 已有记录：保留原名称/备注，用新凭据、分组、并发等覆盖可更新字段
-            update_payload: dict[str, Any] = {
-                "name": target.get("name") or name,
-                "type": "apikey",
-                "credentials": credentials,
-                "extra": {**(target.get("extra") or {}), **(payload.get("extra") or {})},
-                "rate_multiplier": target.get("rate_multiplier"),
-                "auto_pause_on_expired": target.get("auto_pause_on_expired", True),
-                "confirm_mixed_channel_risk": True,
-            }
-            if payload.get("group_ids") is not None:
-                update_payload["group_ids"] = payload.get("group_ids")
-            elif target.get("group_ids") is not None:
-                update_payload["group_ids"] = target.get("group_ids")
-            if payload.get("concurrency") is not None:
-                update_payload["concurrency"] = payload.get("concurrency")
-            if payload.get("priority") is not None:
-                update_payload["priority"] = payload.get("priority")
-            if target.get("notes"):
-                update_payload["notes"] = target.get("notes")
-            elif payload.get("notes"):
-                update_payload["notes"] = payload.get("notes")
-            try:
-                updated = self.update_account(int(account_id), update_payload)
-                counts["updated"] += 1
-                results.append({
-                    "name": update_payload["name"],
-                    "success": True,
-                    "action": "updated",
-                    "account_id": int(updated.get("id") or account_id),
-                    "error": "",
-                    "key_hash": key_hash,
-                })
-            except Exception as exc:  # noqa: BLE001
-                counts["failed"] += 1
-                results.append({
-                    "name": name,
-                    "success": False,
-                    "action": "failed",
-                    "account_id": account_id,
-                    "error": f"更新已有账号失败：{exc}",
-                    "key_hash": key_hash,
-                })
+            for target in targets:
+                account_id = target.get("id")
+                # 已有记录：保留原名称/备注，用新凭据、分组、并发等覆盖可更新字段
+                update_payload: dict[str, Any] = {
+                    "name": target.get("name") or name,
+                    "type": "apikey",
+                    "credentials": credentials,
+                    "extra": {**(target.get("extra") or {}), **(payload.get("extra") or {})},
+                    "rate_multiplier": target.get("rate_multiplier"),
+                    "auto_pause_on_expired": target.get("auto_pause_on_expired", True),
+                    "confirm_mixed_channel_risk": True,
+                }
+                if payload.get("group_ids") is not None:
+                    update_payload["group_ids"] = payload.get("group_ids")
+                elif target.get("group_ids") is not None:
+                    update_payload["group_ids"] = target.get("group_ids")
+                if payload.get("concurrency") is not None:
+                    update_payload["concurrency"] = payload.get("concurrency")
+                if payload.get("priority") is not None:
+                    update_payload["priority"] = payload.get("priority")
+                if target.get("notes"):
+                    update_payload["notes"] = target.get("notes")
+                elif payload.get("notes"):
+                    update_payload["notes"] = payload.get("notes")
+                try:
+                    updated = self.update_account(int(account_id), update_payload)
+                    counts["updated"] += 1
+                    results.append({
+                        "name": update_payload["name"],
+                        "success": True,
+                        "action": "updated",
+                        "account_id": int(updated.get("id") or account_id),
+                        "error": "",
+                        "key_hash": key_hash,
+                    })
+                except Exception as exc:  # noqa: BLE001
+                    counts["failed"] += 1
+                    results.append({
+                        "name": name,
+                        "success": False,
+                        "action": "failed",
+                        "account_id": account_id,
+                        "error": f"更新已有账号失败：{exc}",
+                        "key_hash": key_hash,
+                    })
 
         if to_create:
             response = self.create_batch(to_create)
@@ -1468,31 +1498,70 @@ def mask_api_key(api_key: str) -> str:
 def sync_api_key_store(admin: Sub2APIAdmin, store_path: str | Path) -> dict[str, Any]:
     """把 sub2api 里 apikey 账号的明文 key 同步进本地密钥库。
 
-    用导出接口（/admin/accounts/data?type=apikey）拿全部 apikey 账号的明文
-    credentials.api_key，再按名字/指纹关联到列表接口里的账号 id，写入本地
-    密钥库（api_key、base_url、name、account_id）。
+    导出接口（/admin/accounts/data?type=apikey）有明文 credentials.api_key 但没有
+    账号 id；列表接口有 id 但 api_key 被脱敏。两个接口支持同一套排序参数，
+    这里都用 sort_by=id&sort_order=asc 拉取并逐位配对（同时校验 name/base_url
+    是否一致，不一致时按名字+base_url 兜底匹配），得到每条 key 对应的全部账号 id。
+
+    同名组里可能存在多把不同 key，旧的「按名字匹配」会把它们错配到同一个账号，
+    因此按位置配对并累计一把 key 的多个 account_id（account_ids 数组）。
     导出接口在 sub2api 开启了 step-up 二次验证时会拒绝 admin API Key，
     此时返回 ok=False 和警告，不影响已存入本地库的 key。
     """
     try:
-        exported = admin.export_api_key_accounts()
+        exported = admin.export_api_key_accounts(sort_by="id", sort_order="asc")
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "exported": 0, "linked": 0, "warnings": [f"导出 apikey 账号失败：{exc}"]}
 
-    listed = admin.list_api_key_accounts()
-    by_name: dict[str, dict[str, Any]] = {}
-    by_hash: dict[str, dict[str, Any]] = {}
-    for account in listed:
-        name = str(account.get("name") or "")
-        if name:
-            by_name.setdefault(name, account)
-        key_hash = str((account.get("extra") or {}).get(API_KEY_HASH_EXTRA_KEY) or "").strip().lower()
-        if key_hash:
-            by_hash.setdefault(key_hash, account)
+    listed = admin.list_api_key_accounts(sort_by="id", sort_order="asc")
 
-    entries: list[dict[str, Any]] = []
+    def _norm_base(value: Any) -> str:
+        return str(value or "").strip().rstrip("/").lower()
+
+    # 按「位置」配对：两个接口都按 id 升序返回，顺序应一致
+    aligned = len(listed) == len(exported) and len(listed) > 0
+    pair_warnings: list[str] = []
+    if aligned:
+        for index, (account, item) in enumerate(zip(listed, exported)):
+            if str(account.get("name") or "") != str(item.get("name") or ""):
+                aligned = False
+                pair_warnings.append(f"第 {index + 1} 个账号名称不一致（列表/导出），改用兜底匹配")
+                break
+            acct_base = _norm_base((account.get("credentials") or {}).get("base_url"))
+            exp_base = _norm_base((item.get("credentials") or {}).get("base_url"))
+            if acct_base and exp_base and acct_base != exp_base:
+                aligned = False
+                pair_warnings.append(f"第 {index + 1} 个账号 base_url 不一致（列表/导出），改用兜底匹配")
+                break
+
+    if aligned:
+        pairs = list(zip(listed, exported))
+    else:
+        # 兜底：按 (name, base_url) 分组，组内按 id 升序与导出顺序一一对应
+        by_name_base: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for account in listed:
+            key = (str(account.get("name") or ""), _norm_base((account.get("credentials") or {}).get("base_url")))
+            by_name_base.setdefault(key, []).append(account)
+        pairs = []
+        for item in exported:
+            key = (str(item.get("name") or ""), _norm_base((item.get("credentials") or {}).get("base_url")))
+            bucket = by_name_base.get(key) or []
+            if bucket:
+                pairs.append((bucket.pop(0), item))
+            else:
+                # 最后兜底：按名字任意取一个未用过的
+                fallback = None
+                for name_key, accounts in by_name_base.items():
+                    if name_key[0] == key[0] and accounts:
+                        fallback = accounts.pop(0)
+                        break
+                pairs.append((fallback, item))
+
+    # 按 key 汇总：一把 key 可能对应多个账号（重复账号共用同一把 key）
+    by_hash_entries: dict[str, dict[str, Any]] = {}
+    account_groups: dict[str, list[int]] = {}
     linked = 0
-    for item in exported:
+    for account, item in pairs:
         if str(item.get("type") or "apikey") != "apikey":
             continue
         credentials = item.get("credentials") or {}
@@ -1500,22 +1569,41 @@ def sync_api_key_store(admin: Sub2APIAdmin, store_path: str | Path) -> dict[str,
         if not api_key:
             continue
         key_hash = api_key_fingerprint(api_key)
-        extra_hash = str((item.get("extra") or {}).get(API_KEY_HASH_EXTRA_KEY) or "").strip().lower()
-        listed_item = by_hash.get(extra_hash) or by_hash.get(key_hash) or by_name.get(str(item.get("name") or ""))
-        account_id = listed_item.get("id") if listed_item else None
-        if account_id is not None:
-            linked += 1
-        entries.append({
-            "api_key": api_key,
-            "base_url": credentials.get("base_url") or "",
-            "name": item.get("name") or (listed_item or {}).get("name") or "",
-            "account_id": account_id,
-        })
+        bucket = by_hash_entries.get(key_hash)
+        if bucket is None:
+            bucket = {
+                "api_key": api_key,
+                "base_url": credentials.get("base_url") or "",
+                "name": item.get("name") or (account or {}).get("name") or "",
+            }
+            by_hash_entries[key_hash] = bucket
+        if account is not None and account.get("id") is not None:
+            try:
+                aid = int(account["id"])
+            except (TypeError, ValueError):
+                aid = None
+            if aid is not None:
+                ids = account_groups.setdefault(key_hash, [])
+                if aid not in ids:
+                    ids.append(aid)
+                linked += 1
+
+    entries: list[dict[str, Any]] = []
+    for key_hash, base in by_hash_entries.items():
+        ids = account_groups.get(key_hash) or []
+        entry = dict(base)
+        if ids:
+            entry["account_ids"] = ids
+            entry["account_id"] = ids[0]
+        entries.append(entry)
     if entries:
         apikey_vault.upsert(store_path, entries)
-    warnings = []
-    if len(entries) and linked == 0 and listed:
-        warnings.append("已同步明文 key，但未能关联到账号 ID（名称不匹配），请重新导入一次对应 key 以建立关联")
+        # 对已知 account_ids 做精确校准（防止旧数据残留错误的单个 account_id）
+        for key_hash, ids in account_groups.items():
+            apikey_vault.set_account_ids(store_path, key_hash, ids)
+    warnings = list(pair_warnings)
+    if entries and linked == 0 and listed:
+        warnings.append("已同步明文 key，但未能关联到账号 ID；请重新导入一次对应 key 以建立关联")
     return {"ok": True, "exported": len(entries), "linked": linked, "warnings": warnings}
 
 
@@ -1533,11 +1621,13 @@ def build_imported_key_inventory(
     keys = apikey_vault.load(store_path)
     by_account_id: dict[int, tuple[str, dict[str, Any]]] = {}
     for key_hash, entry in keys.items():
-        try:
-            aid = int(entry.get("account_id"))
-        except (TypeError, ValueError):
-            continue
-        by_account_id[aid] = (key_hash, entry)
+        ids = entry.get("account_ids") or ([entry.get("account_id")] if entry.get("account_id") is not None else [])
+        for value in ids:
+            try:
+                aid = int(value)
+            except (TypeError, ValueError):
+                continue
+            by_account_id.setdefault(aid, (key_hash, entry))
 
     items: list[dict[str, Any]] = []
     missing = 0
@@ -1767,22 +1857,46 @@ def import_api_key_accounts_cli(args: argparse.Namespace, cfg: dict[str, Any]) -
             payload["group_ids"] = group_ids
     vault_path = getattr(args, "vault_path", "") or cfg.get("vault_path") or default_vault_path()
     store_path = apikey_vault.path_for(vault_path)
-    legacy_ids = apikey_vault.account_id_map(store_path)
+    legacy_ids = apikey_vault.account_ids_map(store_path)
     response = admin.import_api_key_accounts_dedup(payloads, legacy_account_ids=legacy_ids)
     # 保存成功导入的明文 key 到本地私密库（用于后续余额查询与去重）
-    saved = {str(item.get("key_hash") or ""): item for item in (response.get("results") or []) if item.get("success")}
+    # 一把 key 可能对应多个账号（重复账号），这里收集全部 account_id
+    ids_by_hash: dict[str, list[int]] = {}
+    name_by_hash: dict[str, str] = {}
+    for item in response.get("results") or []:
+        if not item.get("success"):
+            continue
+        key_hash = str(item.get("key_hash") or "")
+        if not key_hash:
+            continue
+        aids = ids_by_hash.setdefault(key_hash, [])
+        aid = item.get("account_id")
+        if aid is not None:
+            try:
+                aid_int = int(aid)
+                if aid_int not in aids:
+                    aids.append(aid_int)
+            except (TypeError, ValueError):
+                pass
+        if item.get("name"):
+            name_by_hash.setdefault(key_hash, str(item.get("name")))
     entries = []
     for payload in payloads:
         credentials = payload.get("credentials") or {}
         api_key = str(credentials.get("api_key") or "")
-        result_item = saved.get(api_key_fingerprint(api_key))
-        if result_item:
-            entries.append({
-                "api_key": api_key,
-                "base_url": credentials.get("base_url") or "",
-                "name": result_item.get("name") or payload.get("name") or "",
-                "account_id": result_item.get("account_id"),
-            })
+        key_hash = api_key_fingerprint(api_key)
+        if key_hash not in ids_by_hash:
+            continue
+        ids = ids_by_hash[key_hash]
+        entry: dict[str, Any] = {
+            "api_key": api_key,
+            "base_url": credentials.get("base_url") or "",
+            "name": name_by_hash.get(key_hash) or payload.get("name") or "",
+        }
+        if ids:
+            entry["account_ids"] = ids
+            entry["account_id"] = ids[0]
+        entries.append(entry)
     if entries:
         apikey_vault.upsert(store_path, entries)
     print(f"sub2api: {site}")

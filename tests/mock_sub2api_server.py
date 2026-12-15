@@ -54,6 +54,20 @@ def _redact_account(account: dict) -> dict:
     return copy
 
 
+def _sorted_accounts(query: dict) -> list[dict]:
+    """Sort apikey accounts the way real sub2api list/export do (sort_by=id|name)."""
+    items = list(STATE["apikey_accounts"])
+    sort_by = (query.get("sort_by") or ["name"])[0]
+    sort_order = (query.get("sort_order") or ["asc"])[0].lower()
+    if sort_by == "id":
+        items.sort(key=lambda a: int(a.get("id") or 0))
+    else:
+        items.sort(key=lambda a: (str(a.get("name") or ""), int(a.get("id") or 0)))
+    if sort_order == "desc":
+        items.reverse()
+    return items
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -84,7 +98,7 @@ class Handler(BaseHTTPRequestHandler):
             query = urllib.parse.parse_qs(parsed.query)
             account_type = (query.get("type") or [""])[0]
             if account_type == "apikey":
-                items = [_redact_account(account) for account in STATE["apikey_accounts"]]
+                items = [_redact_account(account) for account in _sorted_accounts(query)]
             else:
                 items = STATE["existing"] if STATE["existing"] else []
             self._send_json(200, {"code": 0, "message": "success", "data": {"items": items, "total": len(items), "page": 1, "page_size": 500}})
@@ -95,7 +109,11 @@ class Handler(BaseHTTPRequestHandler):
             if account_type and account_type != "apikey":
                 accounts = []
             else:
-                accounts = [dict(account) for account in STATE["apikey_accounts"]]
+                # 真实 sub2api 的导出项不含 id 字段；顺序与列表接口一致
+                accounts = []
+                for account in _sorted_accounts(query):
+                    exported = {k: v for k, v in account.items() if k != "id"}
+                    accounts.append(exported)
             self._send_json(200, {"code": 0, "message": "success", "data": {
                 "type": "sub2api-data", "version": 1, "exported_at": "mock",
                 "proxies": [], "accounts": accounts,
