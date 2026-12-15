@@ -33,6 +33,7 @@ STATE = {
     "apikey_accounts": [],
     # 创建时对这些 name 返回失败（测试失败行保留用）
     "fail_names": set(),
+    "deleted": [],
 }
 
 # 模拟真实 sub2api：列表接口会把 credentials 里的敏感键剔除（只留 credentials_status）
@@ -88,6 +89,18 @@ class Handler(BaseHTTPRequestHandler):
                 items = STATE["existing"] if STATE["existing"] else []
             self._send_json(200, {"code": 0, "message": "success", "data": {"items": items, "total": len(items), "page": 1, "page_size": 500}})
             return
+        if parsed.path == "/api/v1/admin/accounts/data":
+            query = urllib.parse.parse_qs(parsed.query)
+            account_type = (query.get("type") or [""])[0]
+            if account_type and account_type != "apikey":
+                accounts = []
+            else:
+                accounts = [dict(account) for account in STATE["apikey_accounts"]]
+            self._send_json(200, {"code": 0, "message": "success", "data": {
+                "type": "sub2api-data", "version": 1, "exported_at": "mock",
+                "proxies": [], "accounts": accounts,
+            }})
+            return
         self._send_json(404, {"code": 404, "message": "not found"})
 
     def do_POST(self):
@@ -129,6 +142,17 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(404, {"code": 404, "message": "not found"})
 
     def do_DELETE(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/api/v1/admin/accounts/"):
+            try:
+                account_id = int(parsed.path.rsplit("/", 1)[-1])
+            except ValueError:
+                account_id = None
+            before = len(STATE["apikey_accounts"])
+            STATE["apikey_accounts"] = [a for a in STATE["apikey_accounts"] if a.get("id") != account_id]
+            STATE["deleted"].append(account_id)
+            self._send_json(200, {"code": 0, "message": "success", "data": {}})
+            return
         self._send_json(200, {"code": 0, "message": "success", "data": {}})
 
 

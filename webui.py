@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
+import apikey_vault
 import poolpilot as core
 import vault as account_vault
 import web_settings as settings_store
@@ -174,6 +175,7 @@ INDEX_HTML = r"""<!doctype html>
   .btn.ghost { background:var(--field); color:var(--text); border:1px solid var(--line); font-weight:600; }
   .btn.ghost:hover:not(:disabled) { border-color:var(--accent); color:var(--accent); filter:none; }
   .btn.ok { background:linear-gradient(135deg,#2d7d5f,#36b37e); }
+  .btn.danger { background:linear-gradient(135deg,#b23b4a,#e05a5a); }
   .btn-sm { width:auto; margin:0; padding:7px 12px; font-size:12.5px; border-radius:9px; }
   .btn-row { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
   .btn-row .btn { margin-top:0; flex:1; min-width:120px; }
@@ -455,6 +457,16 @@ INDEX_HTML = r"""<!doctype html>
           <div class="card-title">余额查询 <span class="count" id="hf_balance_meta"></span></div>
           <div id="hf_balance_results" class="table-wrap"></div>
         </div>
+        <div class="card" id="hf_imported_card">
+          <div class="key-out">
+            <div class="card-title">已入库 Key 余额 <span class="count" id="hf_imported_meta">查询 sub2api 中已入库的 apikey 账号</span></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button id="hf_imported_refresh" type="button" class="btn ghost btn-sm">查询已入库余额</button>
+              <button id="hf_imported_delete_low" type="button" class="btn danger btn-sm">一键删除无余额 / 不足的 Key</button>
+            </div>
+          </div>
+          <div id="hf_imported_results" class="table-wrap"><div class="empty">点击「查询已入库余额」查看已入库的 key 余额</div></div>
+        </div>
         <div class="card">
           <div class="card-title">导入结果 <span class="count" id="hf_status">等待任务…</span></div>
           <div class="summary" id="hf_summary"></div>
@@ -516,6 +528,16 @@ INDEX_HTML = r"""<!doctype html>
         <div class="card" id="boh_balance_card" hidden>
           <div class="card-title">余额查询 <span class="count" id="boh_balance_meta"></span></div>
           <div id="boh_balance_results" class="table-wrap"></div>
+        </div>
+        <div class="card" id="boh_imported_card">
+          <div class="key-out">
+            <div class="card-title">已入库 Key 余额 <span class="count" id="boh_imported_meta">查询 sub2api 中已入库的 apikey 账号</span></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button id="boh_imported_refresh" type="button" class="btn ghost btn-sm">查询已入库余额</button>
+              <button id="boh_imported_delete_low" type="button" class="btn danger btn-sm">一键删除无余额 / 不足的 Key</button>
+            </div>
+          </div>
+          <div id="boh_imported_results" class="table-wrap"><div class="empty">点击「查询已入库余额」查看已入库的 key 余额</div></div>
         </div>
         <div class="card">
           <div class="card-title">导入结果 <span class="count" id="boh_status">等待任务…</span></div>
@@ -1059,6 +1081,140 @@ Object.keys(PROVIDERS).forEach((kind) => {
   });
 });
 
+/* ---------- 已入库 Key 余额查询与一键删除 ---------- */
+const importedKeyState = { items: [], byKind: { hf: [], boh: [] } };
+
+function importedStatusText(item) {
+  switch (item.status) {
+    case 'usable': return '可用';
+    case 'low': return '不足';
+    case 'empty': return '无余额';
+    case 'error': return '查询失败';
+    case 'no_key': return '缺少明文 Key';
+    case 'unknown_provider': return '未知供应商';
+    default: return item.status || '';
+  }
+}
+function importedStatusClass(item) {
+  if (item.status === 'usable') return 'ok';
+  if (item.status === 'low' || item.status === 'empty' || item.status === 'error') return 'bad';
+  return 'skip';
+}
+function isLowOrEmpty(item) {
+  return item.ok === false && item.status === 'no_key'
+    ? false
+    : (item.status === 'low' || item.status === 'empty');
+}
+function renderImportedKeys(kind) {
+  const items = importedKeyState.byKind[kind] || [];
+  const metaId = kind + '_imported_meta';
+  const resultsId = kind + '_imported_results';
+  if (!items.length) {
+    $(resultsId).innerHTML = `<div class="empty">${escapeHtml($(metaId).textContent)}</div>`;
+    return;
+  }
+  const removable = items.filter(isLowOrEmpty);
+  $(metaId).textContent = `${items.length} 个已入库 key，其中无可再调用 ${items.filter((i) => i.status === 'empty').length}，余额不足 ${items.filter((i) => i.status === 'low').length}`;
+  const rows = items.map((item) => {
+    const cls = importedStatusClass(item);
+    const bal = item.ok ? formatImportedBalance(item) : '';
+    const disabledDel = item.status === 'no_key' ? ' disabled title="本地没有明文 key，无法查询"' : '';
+    return `<tr>
+      <td><input type="checkbox" class="imported-check" data-kind="${kind}" value="${item.account_id}" ${isLowOrEmpty(item) ? 'checked' : ''} ${item.account_id === null || item.account_id === undefined ? 'disabled' : ''}></td>
+      <td>${escapeHtml(String(item.account_id ?? ''))}</td>
+      <td>${escapeHtml(item.name || '')}</td>
+      <td><code>${escapeHtml(item.masked_key || '—')}</code></td>
+      <td class="${cls}">${escapeHtml(importedStatusText(item))}</td>
+      <td>${escapeHtml(bal)}</td>
+      <td>${escapeHtml(item.error || '')}</td>
+      <td><button type="button" class="btn ghost btn-sm imported-delete-one" data-kind="${kind}" data-id="${item.account_id}"${disabledDel}>删除</button></td>
+    </tr>`;
+  }).join('');
+  $(resultsId).innerHTML = `<table><thead><tr><th></th><th>ID</th><th>名称</th><th>Key</th><th>状态</th><th>余额</th><th>错误</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function formatImportedBalance(item) {
+  if (item.kind === 'boh' || item.balance !== undefined || item.photon !== undefined) {
+    return formatBohriumCredit(item);
+  }
+  return String(item.amount ?? '');
+}
+async function refreshImportedKeys(kind, { sync = true, announce = true } = {}) {
+  const metaId = kind + '_imported_meta';
+  const resultsId = kind + '_imported_results';
+  const btn = $(kind + '_imported_refresh');
+  btn.disabled = true;
+  $(metaId).textContent = '查询中…';
+  try {
+    const resp = await fetch('/api/imported-keys/balance', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({...basicConfig(), sync, min_balance: 0.01})
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || '查询失败');
+    const all = data.items || [];
+    importedKeyState.items = all;
+    importedKeyState.byKind[kind] = all.filter((item) => {
+      const prov = (item.kind || '').toLowerCase();
+      if (prov === 'hf' || prov === 'boh') return prov === kind;
+      return true; // 未知供应商：两个页签都显示，便于删除
+    });
+    renderImportedKeys(kind);
+    if (announce) {
+      const warnings = (data.warnings || []).join('；');
+      if (warnings) $(resultsId).insertAdjacentHTML('afterbegin', `<div class="hint" style="margin:0 0 10px">${escapeHtml(warnings)}</div>`);
+    }
+  } catch (err) {
+    $(metaId).textContent = '查询失败: ' + err.message;
+    $(resultsId).innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
+  } finally { btn.disabled = false; }
+}
+async function deleteImportedKeys(kind, accountIds) {
+  if (!accountIds.length) return;
+  const resp = await fetch('/api/imported-keys/delete', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({...basicConfig(), account_ids: accountIds})
+  });
+  const data = await resp.json();
+  if (!resp.ok) throw new Error(data.error || '删除失败');
+  return data;
+}
+Object.keys({ hf: 1, boh: 1 }).forEach((kind) => {
+  $(kind + '_imported_refresh').addEventListener('click', () => refreshImportedKeys(kind));
+  $(kind + '_imported_delete_low').addEventListener('click', async () => {
+    const items = importedKeyState.byKind[kind] || [];
+    const targets = items.filter(isLowOrEmpty);
+    if (!targets.length) { alert('当前没有「无余额 / 余额不足」的 key 可删除'); return; }
+    const names = targets.slice(0, 5).map((i) => `${i.name} (${i.masked_key || i.account_id})`).join('\n');
+    if (!confirm(`将删除 ${targets.length} 个无余额或余额不足以再调用一次的 key：\n${names}${targets.length > 5 ? '\n…' : ''}\n\n确定继续？`)) return;
+    const btn = $(kind + '_imported_delete_low');
+    btn.disabled = true;
+    try {
+      const data = await deleteImportedKeys(kind, targets.map((i) => i.account_id));
+      const msg = `已删除 ${(data.deleted || []).length} 个${(data.failed || []).length ? `，失败 ${data.failed.length} 个：${data.failed.map((f) => f.account_id + ' ' + f.error).join('; ')}` : ''}`;
+      await refreshImportedKeys(kind, { sync: false, announce: false });
+      $(kind + '_imported_meta').textContent = msg;
+    } catch (err) {
+      alert('删除失败: ' + err.message);
+    } finally { btn.disabled = false; }
+  });
+  // 行内删除 + 勾选状态
+  $(kind + '_imported_results').addEventListener('click', async (event) => {
+    const btn = event.target.closest('.imported-delete-one');
+    if (!btn) return;
+    const accountId = btn.dataset.id;
+    if (!accountId) return;
+    if (!confirm(`确定删除账号 ${accountId}？`)) return;
+    btn.disabled = true;
+    try {
+      await deleteImportedKeys(kind, [accountId]);
+      await refreshImportedKeys(kind, { sync: false, announce: false });
+    } catch (err) {
+      alert('删除失败: ' + err.message);
+      btn.disabled = false;
+    }
+  });
+});
+
 /* ---------- 事件绑定 ---------- */
 $('load_groups').addEventListener('click', () => refreshGroups('status'));
 $('load_hf_groups').addEventListener('click', () => refreshGroups('hf_status'));
@@ -1234,6 +1390,10 @@ def _settings_view(cfg: dict) -> dict:
 
 def _vault_path(cfg: dict) -> str:
     return cfg.get("vault_path") or core.default_vault_path()
+
+
+def _apikey_store_path(cfg: dict) -> str:
+    return str(apikey_vault.path_for(_vault_path(cfg)))
 
 
 def _create_job(accounts: list[core.AccountLine], payload: dict, base_args, cfg: dict) -> str:
@@ -1628,7 +1788,9 @@ class Handler(BaseHTTPRequestHandler):
                     group_ids = core.resolve_group_ids(_admin_from_values(payload, self.server.cfg), [], payload.get("group_name") or "")  # type: ignore[attr-defined]
                     for item in payloads:
                         item["group_ids"] = group_ids
-                response = _admin_from_values(payload, self.server.cfg).import_api_key_accounts_dedup(payloads)  # type: ignore[attr-defined]
+                store_path = _apikey_store_path(self.server.cfg)  # type: ignore[attr-defined]
+                legacy_ids = apikey_vault.account_id_map(store_path)
+                response = _admin_from_values(payload, self.server.cfg).import_api_key_accounts_dedup(payloads, legacy_account_ids=legacy_ids)  # type: ignore[attr-defined]
                 results = [
                     {
                         "name": item.get("name", ""),
@@ -1639,6 +1801,27 @@ class Handler(BaseHTTPRequestHandler):
                     }
                     for item in (response.get("results") or [])
                 ]
+                # 保存成功导入的明文 key 到本地密钥库（供已入库 key 余额查询 / 去重）
+                saved_by_hash = {
+                    str(item.get("key_hash") or ""): item
+                    for item in (response.get("results") or [])
+                    if item.get("success")
+                }
+                vault_entries = []
+                for item_payload in payloads:
+                    credentials = item_payload.get("credentials") or {}
+                    api_key = str(credentials.get("api_key") or "")
+                    matched = saved_by_hash.get(core.api_key_fingerprint(api_key))
+                    if not matched:
+                        continue
+                    vault_entries.append({
+                        "api_key": api_key,
+                        "base_url": credentials.get("base_url") or "",
+                        "name": matched.get("name") or item_payload.get("name") or "",
+                        "account_id": matched.get("account_id"),
+                    })
+                if vault_entries:
+                    apikey_vault.upsert(store_path, vault_entries)
                 # 导入成功的 key 从输入框清除，只保留失败的行以便重试
                 failed_hashes = {
                     str(item.get("key_hash") or "")
@@ -1663,6 +1846,116 @@ class Handler(BaseHTTPRequestHandler):
                     "warnings": errors,
                     "remaining_text": remaining_text,
                 })
+            except Exception as exc:  # noqa: BLE001
+                self._json(500, {"error": str(exc)})
+            return
+
+        if path == "/api/imported-keys/list":
+            try:
+                _persist_settings(self.server.cfg, payload)  # type: ignore[attr-defined]
+                admin = _admin_from_values(payload, self.server.cfg)
+                store_path = _apikey_store_path(self.server.cfg)  # type: ignore[attr-defined]
+                if payload.get("sync"):
+                    core.sync_api_key_store(admin, store_path)
+                inventory = core.build_imported_key_inventory(admin, store_path)
+                items = [
+                    {key: value for key, value in item.items() if key != "api_key"}
+                    for item in inventory.get("items", [])
+                ]
+                self._json(200, {"items": items, "warnings": inventory.get("warnings", [])})
+            except Exception as exc:  # noqa: BLE001
+                self._json(500, {"error": str(exc)})
+            return
+
+        if path == "/api/imported-keys/sync":
+            try:
+                _persist_settings(self.server.cfg, payload)  # type: ignore[attr-defined]
+                admin = _admin_from_values(payload, self.server.cfg)
+                store_path = _apikey_store_path(self.server.cfg)  # type: ignore[attr-defined]
+                result = core.sync_api_key_store(admin, store_path)
+                self._json(200, result)
+            except Exception as exc:  # noqa: BLE001
+                self._json(500, {"error": str(exc)})
+            return
+
+        if path == "/api/imported-keys/balance":
+            try:
+                _persist_settings(self.server.cfg, payload)  # type: ignore[attr-defined]
+                admin = _admin_from_values(payload, self.server.cfg)
+                store_path = _apikey_store_path(self.server.cfg)  # type: ignore[attr-defined]
+                sync_warnings: list[str] = []
+                if payload.get("sync"):
+                    sync_result = core.sync_api_key_store(admin, store_path)
+                    sync_warnings = list(sync_result.get("warnings") or [])
+                inventory = core.build_imported_key_inventory(admin, store_path)
+                proxy = str(payload.get("proxy") or self.server.cfg.get("proxy") or "")  # type: ignore[attr-defined]
+                try:
+                    min_balance = float(payload.get("min_balance")) if payload.get("min_balance") not in (None, "") else core.DEFAULT_MIN_BALANCE
+                except (TypeError, ValueError):
+                    min_balance = core.DEFAULT_MIN_BALANCE
+                results = []
+                for item in inventory.get("items", []):
+                    entry = {
+                        "account_id": item.get("account_id"),
+                        "name": item.get("name", ""),
+                        "base_url": item.get("base_url", ""),
+                        "has_key": item.get("has_key", False),
+                        "masked_key": item.get("masked_key", ""),
+                        "key_hash": item.get("key_hash", ""),
+                        "kind": item.get("base_url_provider") or "",
+                    }
+                    if not item.get("has_key"):
+                        entry.update({"ok": False, "status": "no_key", "error": "本地没有该账号的明文 key"})
+                        results.append(entry)
+                        continue
+                    kind = item.get("base_url_provider") or ""
+                    if kind not in ("hf", "boh"):
+                        entry.update({"ok": False, "status": "unknown_provider", "error": "无法识别该 base_url 的供应商"})
+                        results.append(entry)
+                        continue
+                    balance = core.query_api_key_balance(
+                        kind, item.get("api_key", ""), base_url=item.get("base_url", ""), proxy=proxy,
+                    )
+                    status, amount = core.classify_balance(kind, balance, min_balance=min_balance)
+                    entry.update({
+                        "ok": bool(balance.get("ok")),
+                        "status": status,
+                        "amount": amount,
+                        "error": balance.get("error", ""),
+                        "balance": balance.get("balance"),
+                        "balance_cny": balance.get("balance_cny"),
+                        "currency": balance.get("currency"),
+                        "photon": balance.get("photon"),
+                        "raw": balance.get("raw"),
+                    })
+                    results.append(entry)
+                self._json(200, {
+                    "items": results,
+                    "total": len(results),
+                    "min_balance": min_balance,
+                    "warnings": sync_warnings + list(inventory.get("warnings", [])),
+                })
+            except Exception as exc:  # noqa: BLE001
+                self._json(500, {"error": str(exc)})
+            return
+
+        if path == "/api/imported-keys/delete":
+            try:
+                _persist_settings(self.server.cfg, payload)  # type: ignore[attr-defined]
+                raw_ids = payload.get("account_ids") or []
+                account_ids: list[int] = []
+                for value in raw_ids:
+                    try:
+                        account_ids.append(int(value))
+                    except (TypeError, ValueError):
+                        continue
+                if not account_ids:
+                    self._json(400, {"error": "缺少要删除的 account_ids"})
+                    return
+                admin = _admin_from_values(payload, self.server.cfg)
+                store_path = _apikey_store_path(self.server.cfg)  # type: ignore[attr-defined]
+                result = core.delete_api_key_accounts(admin, account_ids, store_path=store_path)
+                self._json(200, result)
             except Exception as exc:  # noqa: BLE001
                 self._json(500, {"error": str(exc)})
             return

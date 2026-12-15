@@ -50,6 +50,7 @@ import requests  # noqa: E402
 from protocol.chatgpt_client import ChatGPTClient  # noqa: E402
 from protocol.oauth_client import OAuthClient  # noqa: E402
 from protocol.utils import generate_pkce  # noqa: E402
+import apikey_vault  # noqa: E402
 import vault as account_vault  # noqa: E402
 
 if os.environ.get("POOLPILOT_TEST_SENTINEL"):
@@ -763,6 +764,21 @@ class Sub2APIAdmin:
     def delete_account(self, account_id: int) -> None:
         self._request("DELETE", f"/api/v1/admin/accounts/{account_id}")
 
+    def export_api_key_accounts(self) -> list[dict[str, Any]]:
+        """导出全部 apikey 账号（含明文 credentials.api_key）。
+
+        sub2api 的列表接口会脱敏剔除 api_key，只有 /admin/accounts/data（导出）
+        会带完整凭据。用于把「上线指纹方案之前导入」的旧账号的明文 key 补回
+        本地密钥库（有 fingerprint / 余额查询 / 去重都需要它）。
+        该接口在 sub2api 开启了 step-up 二次验证时会拒绝 admin API Key，
+        此时抛出 Sub2APIError，由调用方决定如何提示。
+        """
+        data = self._request("GET", "/api/v1/admin/accounts/data?type=apikey&include_proxies=0")
+        if not isinstance(data, dict):
+            return []
+        accounts = data.get("accounts") or []
+        return [item for item in accounts if isinstance(item, dict)]
+
     def import_api_key_accounts(self, payloads: list[dict[str, Any]]) -> dict[str, Any]:
         """批量导入 apikey 账号（type=apikey，凭据为 base_url + api_key）。"""
         if not payloads:
@@ -794,8 +810,13 @@ class Sub2APIAdmin:
         self,
         payloads: list[dict[str, Any]],
         existing: list[dict[str, Any]] | None = None,
+        legacy_account_ids: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         """导入 apikey 账号：base_url + key 指纹已存在时只更新，不重复创建。
+
+        legacy_account_ids: {key_hash: account_id}，来自本地 apikey 密钥库，
+        用于关联「上线指纹方案之前导入」的旧账号（其 extra 里没有指纹）。
+        命中后会走更新并顺带把指纹写进 extra，之后就能正常匹配。
 
         返回 {"total","success","failed","created","updated","skipped","results"}，
         results 每项带 action = created / updated / skipped / failed 和 key_hash。
@@ -805,7 +826,12 @@ class Sub2APIAdmin:
 
         pool = list(existing) if existing is not None else self.list_api_key_accounts()
         by_identity: dict[tuple[str, str], dict[str, Any]] = {}
+        by_account_id: dict[int, dict[str, Any]] = {}
         for account in pool:
+            try:
+                by_account_id[int(account.get("id"))] = account
+            except (TypeError, ValueError):
+                pass
             identity = self._api_key_identity(account.get("credentials") or {}, account.get("extra") or {})
             if identity:
                 by_identity.setdefault(identity, account)
@@ -820,6 +846,12 @@ class Sub2APIAdmin:
             key_hash = identity[1] if identity else ""
             name = str(payload.get("name") or "")
             target = by_identity.get(identity) if identity else None
+            if not target and key_hash and legacy_account_ids:
+                legacy_id = legacy_account_ids.get(key_hash)
+                if legacy_id is not None:
+                    candidate = by_account_id.get(int(legacy_id))
+                    if candidate is not None:
+                        target = candidate
             if not target:
                 to_create.append(payload)
                 continue
@@ -1102,6 +1134,8 @@ def build_api_key_accounts(
                 "last_refresh": now_iso(),
                 # 列表接口不返回 api_key，用指纹做去重标识
                 API_KEY_HASH_EXTRA_KEY: api_key_fingerprint(key),
+                # 强制走 /v1/chat/completions，避免上游不支持 /v1/responses 时失败
+                "openai_responses_mode": "force_chat_completions",
             },
             "concurrency": concurrency,
             "priority": priority,
@@ -1338,6 +1372,229 @@ def query_api_key_balance(
     return query_huggingface_credit(key, proxy=proxy, timeout=timeout)
 
 
+BOHRIUM_PHOTON_CNY = 0.01  # Bohrium：1 光子 = ¥0.01
+DEFAULT_MIN_BALANCE = 0.01
+
+
+def provider_of_base_url(base_url: str) -> str:
+    """根据 base_url 判断属于哪个供应商：boh / hf / ''。"""
+    raw = str(base_url or "").strip()
+    parsed = urlparse(raw)
+    host = (parsed.hostname or "").lower()
+    path = (parsed.path or "").lower()
+    if "bohrium" in host or "/model-gateway" in path:
+        return "boh"
+    if "huggingface" in host:
+        return "hf"
+    return ""
+
+
+def _to_float(value: Any, default: float | None = None) -> float | None:
+    try:
+        if value is None or value == "":
+            return default
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def api_key_balance_amount(kind: str, item: dict[str, Any]) -> float | None:
+    """把余额响应折算成一个可比较的数值（CNY 口径）。
+
+    Bohrium 返回 balance/balance_cny/photon，按 1 光子 = ¥0.01 合并折算；
+    HF 尽力从 raw 里取一个数值（balance/remaining/amount/credits）。
+    无法解析时返回 None。
+    """
+    if not item.get("ok"):
+        return None
+    if str(kind or "").lower() == "boh":
+        money = _to_float(item.get("balance_cny"))
+        if money is None:
+            money = _to_float(item.get("balance"))
+        photon = _to_float(item.get("photon"), 0.0)
+        if money is None and photon is None:
+            return None
+        return (money or 0.0) + (photon or 0.0) * BOHRIUM_PHOTON_CNY
+    raw = item.get("raw")
+    if isinstance(raw, dict):
+        for field in ("balance", "remaining", "amount"):
+            value = _to_float(raw.get(field))
+            if value is not None:
+                return value
+        credits = raw.get("credits")
+        if isinstance(credits, (int, float)):
+            return float(credits)
+        if isinstance(credits, dict):
+            for field in ("amount", "balance", "remaining"):
+                value = _to_float(credits.get(field))
+                if value is not None:
+                    return value
+    for field in ("balance", "remaining", "amount"):
+        value = _to_float(item.get(field))
+        if value is not None:
+            return value
+    return None
+
+
+def classify_balance(kind: str, item: dict[str, Any], min_balance: float = DEFAULT_MIN_BALANCE) -> tuple[str, float | None]:
+    """返回 (status, amount)。
+
+    status:
+      usable  - 折算余额 >= min_balance
+      low     - 有余额但低于 min_balance（不足以再调用一次）
+      empty   - 余额 <= 0
+      error   - 查询失败
+      unknown - 查询成功但无法解析余额数值
+    """
+    if not item.get("ok"):
+        return "error", None
+    amount = api_key_balance_amount(kind, item)
+    if amount is None:
+        return "unknown", None
+    if amount <= 0:
+        return "empty", amount
+    if amount < float(min_balance or 0):
+        return "low", amount
+    return "usable", amount
+
+
+def mask_api_key(api_key: str) -> str:
+    token = str(api_key or "").strip()
+    if len(token) <= 14:
+        return token[:4] + "…" if token else ""
+    return token[:10] + "…" + token[-4:]
+
+
+def sync_api_key_store(admin: Sub2APIAdmin, store_path: str | Path) -> dict[str, Any]:
+    """把 sub2api 里 apikey 账号的明文 key 同步进本地密钥库。
+
+    用导出接口（/admin/accounts/data?type=apikey）拿全部 apikey 账号的明文
+    credentials.api_key，再按名字/指纹关联到列表接口里的账号 id，写入本地
+    密钥库（api_key、base_url、name、account_id）。
+    导出接口在 sub2api 开启了 step-up 二次验证时会拒绝 admin API Key，
+    此时返回 ok=False 和警告，不影响已存入本地库的 key。
+    """
+    try:
+        exported = admin.export_api_key_accounts()
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "exported": 0, "linked": 0, "warnings": [f"导出 apikey 账号失败：{exc}"]}
+
+    listed = admin.list_api_key_accounts()
+    by_name: dict[str, dict[str, Any]] = {}
+    by_hash: dict[str, dict[str, Any]] = {}
+    for account in listed:
+        name = str(account.get("name") or "")
+        if name:
+            by_name.setdefault(name, account)
+        key_hash = str((account.get("extra") or {}).get(API_KEY_HASH_EXTRA_KEY) or "").strip().lower()
+        if key_hash:
+            by_hash.setdefault(key_hash, account)
+
+    entries: list[dict[str, Any]] = []
+    linked = 0
+    for item in exported:
+        if str(item.get("type") or "apikey") != "apikey":
+            continue
+        credentials = item.get("credentials") or {}
+        api_key = str(credentials.get("api_key") or "").strip()
+        if not api_key:
+            continue
+        key_hash = api_key_fingerprint(api_key)
+        extra_hash = str((item.get("extra") or {}).get(API_KEY_HASH_EXTRA_KEY) or "").strip().lower()
+        listed_item = by_hash.get(extra_hash) or by_hash.get(key_hash) or by_name.get(str(item.get("name") or ""))
+        account_id = listed_item.get("id") if listed_item else None
+        if account_id is not None:
+            linked += 1
+        entries.append({
+            "api_key": api_key,
+            "base_url": credentials.get("base_url") or "",
+            "name": item.get("name") or (listed_item or {}).get("name") or "",
+            "account_id": account_id,
+        })
+    if entries:
+        apikey_vault.upsert(store_path, entries)
+    warnings = []
+    if len(entries) and linked == 0 and listed:
+        warnings.append("已同步明文 key，但未能关联到账号 ID（名称不匹配），请重新导入一次对应 key 以建立关联")
+    return {"ok": True, "exported": len(entries), "linked": linked, "warnings": warnings}
+
+
+def build_imported_key_inventory(
+    admin: Sub2APIAdmin,
+    store_path: str | Path,
+) -> dict[str, Any]:
+    """列出已入库的 apikey 账号 + 本地密钥库里已知的明文 key，供余额查询使用。
+
+    返回 {"items": [{account_id, name, platform, base_url, has_key, key_hash,
+                    masked_key, base_url_provider, status, error}], "warnings": [...]}
+    """
+    warnings: list[str] = []
+    accounts = admin.list_api_key_accounts()
+    keys = apikey_vault.load(store_path)
+    by_account_id: dict[int, tuple[str, dict[str, Any]]] = {}
+    for key_hash, entry in keys.items():
+        try:
+            aid = int(entry.get("account_id"))
+        except (TypeError, ValueError):
+            continue
+        by_account_id[aid] = (key_hash, entry)
+
+    items: list[dict[str, Any]] = []
+    missing = 0
+    for account in accounts:
+        credentials = account.get("credentials") or {}
+        extra = account.get("extra") or {}
+        aid = account.get("id")
+        try:
+            aid_int = int(aid)
+        except (TypeError, ValueError):
+            aid_int = None
+        key_hash = str(extra.get(API_KEY_HASH_EXTRA_KEY) or "").strip().lower()
+        entry = by_account_id.get(aid_int) if aid_int is not None else None
+        api_key = entry[1].get("api_key") if entry else ""
+        if not api_key and key_hash:
+            stored = keys.get(key_hash)
+            api_key = stored.get("api_key") if stored else ""
+        base_url = credentials.get("base_url") or (entry[1].get("base_url") if entry else "") or ""
+        if not api_key:
+            missing += 1
+        items.append({
+            "account_id": aid,
+            "name": account.get("name") or "",
+            "platform": account.get("platform") or "",
+            "base_url": base_url,
+            "base_url_provider": provider_of_base_url(base_url),
+            "has_key": bool(api_key),
+            "key_hash": key_hash or (entry[0] if entry else ""),
+            "api_key": api_key,
+            "masked_key": mask_api_key(api_key) if api_key else "",
+            "status": account.get("status") or "",
+            "error": account.get("error_message") or "",
+        })
+    if missing:
+        warnings.append(f"{missing} 个已入库账号在本地没有明文 key（旧数据），可点「同步明文 Key」或重新导入一次")
+    return {"items": items, "warnings": warnings}
+
+
+def delete_api_key_accounts(
+    admin: Sub2APIAdmin,
+    account_ids: list[int],
+    store_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """按账号 ID 批量删除 sub2api apikey 账号，并从本地密钥库移除对应条目。"""
+    deleted: list[int] = []
+    failed: list[dict[str, Any]] = []
+    for account_id in account_ids:
+        try:
+            admin.delete_account(int(account_id))
+            deleted.append(int(account_id))
+        except Exception as exc:  # noqa: BLE001
+            failed.append({"account_id": account_id, "error": str(exc)})
+    if store_path is not None and deleted:
+        apikey_vault.remove(store_path, account_ids=deleted)
+    return {"deleted": deleted, "failed": failed}
+
+
 def import_api_key_accounts_cli(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
     """命令行入口：把一行一个 API Key 导入为 sub2api 的 apikey 账号。"""
     site = args.site or cfg.get("site") or ""
@@ -1390,7 +1647,26 @@ def import_api_key_accounts_cli(args: argparse.Namespace, cfg: dict[str, Any]) -
         group_ids = resolve_group_ids(admin, group_ids, args.group_name or cfg.get("group_name", ""))
         for payload in payloads:
             payload["group_ids"] = group_ids
-    response = admin.import_api_key_accounts_dedup(payloads)
+    vault_path = getattr(args, "vault_path", "") or cfg.get("vault_path") or default_vault_path()
+    store_path = apikey_vault.path_for(vault_path)
+    legacy_ids = apikey_vault.account_id_map(store_path)
+    response = admin.import_api_key_accounts_dedup(payloads, legacy_account_ids=legacy_ids)
+    # 保存成功导入的明文 key 到本地私密库（用于后续余额查询与去重）
+    saved = {str(item.get("key_hash") or ""): item for item in (response.get("results") or []) if item.get("success")}
+    entries = []
+    for payload in payloads:
+        credentials = payload.get("credentials") or {}
+        api_key = str(credentials.get("api_key") or "")
+        result_item = saved.get(api_key_fingerprint(api_key))
+        if result_item:
+            entries.append({
+                "api_key": api_key,
+                "base_url": credentials.get("base_url") or "",
+                "name": result_item.get("name") or payload.get("name") or "",
+                "account_id": result_item.get("account_id"),
+            })
+    if entries:
+        apikey_vault.upsert(store_path, entries)
     print(f"sub2api: {site}")
     print(f"目标分组: {group_ids}")
     print(
