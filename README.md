@@ -140,7 +140,7 @@ gpt-5.5-codex=gpt-5.1-codex
 - **供应商预设**：点「HuggingFace」或「Bohrium」一键填好 base_url、平台、前缀和模型映射，可再手动微调
 - **获取支持模型**：调网关的 `GET /models` 列出全部模型 ID，可一键复制
 - **余额查询**：HF 页签调 `GET https://huggingface.co/api/settings/billing/credits`；BOH 页签调 `GET {base_url}/billing/balance`（默认 `https://open.bohrium.com/openapi/model-gateway/v1/billing/balance`，`Authorization: Bearer <api_key>`，返回 `balance` / `balance_cny` / `currency` / `photon` / `user_id`）
-- **已入库 Key 余额 & 一键清理**：HF / BOH 页签都有「已入库 Key 余额」卡片，列出 sub2api 里所有 apikey 账号及其余额，勾选或点「一键删除无余额 / 不足的 Key」删除余额为 0 或低于可再调用一次的 key
+- **已入库 Key 余额 & 一键清理**：HF / BOH 页签都有「已入库 Key 余额」卡片，列出 sub2api 里所有 apikey 账号及其余额，勾选或点「一键删除无余额 / 不足的 Key」删除余额为 0 或低于可再调用一次的 key；余额查询按页签对应供应商过滤、16 并发后台执行并显示进度（账号多时不会超时），删除走 sub2api 的 `/accounts/batch-delete` 批量接口（不可用时回退逐条删除）
 - **本地 API Key 私密库**：`data/apikey-keys.json`（权限 600）保存导入过的明文 key（sub2api 列表接口会脱敏 `api_key`，只有它能让旧 key 被查询余额/去重）。首次查询已入库余额时，会自动调 sub2api 的导出接口 `GET /api/v1/admin/accounts/data?type=apikey` 把旧账号的明文 key 同步进来；若 sub2api 开了 step-up 二次验证导致导出被拒，需要手动重新导入一次 key
 - **创建账号时强制 `openai_responses_mode=force_chat_completions`**：写入账号 `extra`，让 sub2api 走 `/v1/chat/completions`
 - 每个 key 生成一个账号，凭据写入 `credentials.base_url` + `credentials.api_key`

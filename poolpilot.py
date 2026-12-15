@@ -1576,23 +1576,141 @@ def build_imported_key_inventory(
     return {"items": items, "warnings": warnings}
 
 
+def build_imported_key_balance_entry(item: dict[str, Any]) -> dict[str, Any]:
+    """为 /api/imported-keys/balance 组装单条结果的公共字段（不含余额）。"""
+    return {
+        "account_id": item.get("account_id"),
+        "name": item.get("name", ""),
+        "base_url": item.get("base_url", ""),
+        "has_key": item.get("has_key", False),
+        "masked_key": item.get("masked_key", ""),
+        "key_hash": item.get("key_hash", ""),
+        "kind": item.get("base_url_provider") or "",
+    }
+
+
+def query_imported_key_balance(
+    item: dict[str, Any],
+    proxy: str = "",
+    min_balance: float = DEFAULT_MIN_BALANCE,
+    timeout: int = 20,
+) -> dict[str, Any]:
+    """查询单个已入库 key 的余额并分类，返回可直接下发给前端的 dict。"""
+    entry = build_imported_key_balance_entry(item)
+    if not item.get("has_key"):
+        entry.update({"ok": False, "status": "no_key", "error": "本地没有该账号的明文 key"})
+        return entry
+    kind = item.get("base_url_provider") or ""
+    if kind not in ("hf", "boh"):
+        entry.update({"ok": False, "status": "unknown_provider", "error": "无法识别该 base_url 的供应商"})
+        return entry
+    balance = query_api_key_balance(kind, item.get("api_key", ""), base_url=item.get("base_url", ""), proxy=proxy, timeout=timeout)
+    status, amount = classify_balance(kind, balance, min_balance=min_balance)
+    entry.update({
+        "ok": bool(balance.get("ok")),
+        "status": status,
+        "amount": amount,
+        "error": balance.get("error", ""),
+        "balance": balance.get("balance"),
+        "balance_cny": balance.get("balance_cny"),
+        "currency": balance.get("currency"),
+        "photon": balance.get("photon"),
+        "raw": balance.get("raw"),
+    })
+    return entry
+
+
+def query_imported_key_balances(
+    items: list[dict[str, Any]],
+    proxy: str = "",
+    min_balance: float = DEFAULT_MIN_BALANCE,
+    workers: int = 16,
+    timeout: int = 20,
+    progress: Any = None,
+) -> list[dict[str, Any]]:
+    """并发查询一批已入库 key 的余额，保持输入顺序返回结果。
+
+    progress(done, total) 可选：每完成一条回调一次，用于后台任务进度。
+    """
+    results: list[dict[str, Any] | None] = [None] * len(items)
+    total = len(items)
+    if total == 0:
+        return []
+    lock = threading.Lock()
+    done = {"count": 0}
+
+    def work(index: int, item: dict[str, Any]):
+        try:
+            entry = query_imported_key_balance(item, proxy=proxy, min_balance=min_balance, timeout=timeout)
+        except Exception as exc:  # noqa: BLE001
+            entry = build_imported_key_balance_entry(item)
+            entry.update({"ok": False, "status": "error", "error": str(exc)})
+        with lock:
+            results[index] = entry
+            done["count"] += 1
+            if progress is not None:
+                try:
+                    progress(done["count"], total)
+                except Exception:  # noqa: BLE001
+                    pass
+
+    with ThreadPoolExecutor(max_workers=max(1, min(int(workers or 16), 32))) as pool:
+        futures = [pool.submit(work, i, item) for i, item in enumerate(items)]
+        for future in as_completed(futures):
+            future.result()
+    return [entry for entry in results if entry is not None]
+
+
+def batch_delete_api_key_accounts(
+    admin: Sub2APIAdmin,
+    account_ids: list[int],
+    store_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """批量删除 apikey 账号：优先用 sub2api 的 /accounts/batch-delete，失败回退逐条删除。
+
+    返回 {"deleted": [...], "failed": [{"account_id", "error"}]}。
+    """
+    ids = [int(x) for x in account_ids]
+    deleted: list[int] = []
+    failed: list[dict[str, Any]] = []
+    chunk_size = 200
+    if ids:
+        for start in range(0, len(ids), chunk_size):
+            chunk = ids[start : start + chunk_size]
+            try:
+                data = admin._request("POST", "/api/v1/admin/accounts/batch-delete", {"account_ids": chunk})  # noqa: SLF001
+                success_ids = [int(x) for x in (data.get("success_ids") or [])] if isinstance(data, dict) else []
+                failed_ids = [int(x) for x in (data.get("failed_ids") or [])] if isinstance(data, dict) else []
+                errors = {
+                    int(err.get("account_id")): str(err.get("error") or "")
+                    for err in ((data.get("errors") or []) if isinstance(data, dict) else [])
+                    if isinstance(err, dict) and err.get("account_id") is not None
+                }
+                if not success_ids and not failed_ids:
+                    raise RuntimeError("unexpected batch-delete response")
+                deleted.extend(success_ids)
+                for aid in failed_ids:
+                    failed.append({"account_id": aid, "error": errors.get(aid, "删除失败")})
+            except Exception:  # noqa: BLE001
+                # 老版本 sub2api 没有 batch-delete，回退逐条删除
+                for aid in chunk:
+                    try:
+                        admin.delete_account(aid)
+                        deleted.append(aid)
+                    except Exception as exc:  # noqa: BLE001
+                        failed.append({"account_id": aid, "error": str(exc)})
+    if store_path is not None and deleted:
+        apikey_vault.remove(store_path, account_ids=deleted)
+    return {"deleted": deleted, "failed": failed}
+
+
 def delete_api_key_accounts(
     admin: Sub2APIAdmin,
     account_ids: list[int],
     store_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """按账号 ID 批量删除 sub2api apikey 账号，并从本地密钥库移除对应条目。"""
-    deleted: list[int] = []
-    failed: list[dict[str, Any]] = []
-    for account_id in account_ids:
-        try:
-            admin.delete_account(int(account_id))
-            deleted.append(int(account_id))
-        except Exception as exc:  # noqa: BLE001
-            failed.append({"account_id": account_id, "error": str(exc)})
-    if store_path is not None and deleted:
-        apikey_vault.remove(store_path, account_ids=deleted)
-    return {"deleted": deleted, "failed": failed}
+    return batch_delete_api_key_accounts(admin, account_ids, store_path=store_path)
 
 
 def import_api_key_accounts_cli(args: argparse.Namespace, cfg: dict[str, Any]) -> int:

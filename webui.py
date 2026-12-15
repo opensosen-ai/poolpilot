@@ -20,6 +20,8 @@ import web_settings as settings_store
 
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
+BALANCE_JOBS: dict[str, dict] = {}
+BALANCE_JOBS_LOCK = threading.Lock()
 SCAN_LOCK = threading.Lock()
 SCAN_STATE: dict = {
     "enabled": False,
@@ -243,6 +245,7 @@ INDEX_HTML = r"""<!doctype html>
   tbody tr:hover td { background:var(--panel); }
   .empty { color:var(--faint); font-size:13px; padding:18px; text-align:center; border:1px dashed var(--line); border-radius:11px; }
   .scroll-y { max-height:330px; overflow:auto; }
+  .scroll-y.tall-scroll { max-height:560px; }
   .key-out { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
   .key-out .card-title { margin:0; }
   .field-inline { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
@@ -465,7 +468,7 @@ INDEX_HTML = r"""<!doctype html>
               <button id="hf_imported_delete_low" type="button" class="btn danger btn-sm">一键删除无余额 / 不足的 Key</button>
             </div>
           </div>
-          <div id="hf_imported_results" class="table-wrap"><div class="empty">点击「查询已入库余额」查看已入库的 key 余额</div></div>
+          <div id="hf_imported_results" class="table-wrap scroll-y tall-scroll"><div class="empty">点击「查询已入库余额」查看已入库的 key 余额</div></div>
         </div>
         <div class="card">
           <div class="card-title">导入结果 <span class="count" id="hf_status">等待任务…</span></div>
@@ -537,7 +540,7 @@ INDEX_HTML = r"""<!doctype html>
               <button id="boh_imported_delete_low" type="button" class="btn danger btn-sm">一键删除无余额 / 不足的 Key</button>
             </div>
           </div>
-          <div id="boh_imported_results" class="table-wrap"><div class="empty">点击「查询已入库余额」查看已入库的 key 余额</div></div>
+          <div id="boh_imported_results" class="table-wrap scroll-y tall-scroll"><div class="empty">点击「查询已入库余额」查看已入库的 key 余额</div></div>
         </div>
         <div class="card">
           <div class="card-title">导入结果 <span class="count" id="boh_status">等待任务…</span></div>
@@ -1147,11 +1150,15 @@ async function refreshImportedKeys(kind, { sync = true, announce = true } = {}) 
   try {
     const resp = await fetch('/api/imported-keys/balance', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({...basicConfig(), sync, min_balance: 0.01})
+      body: JSON.stringify({...basicConfig(), sync, api_key_kind: kind, async: true, min_balance: 0.01})
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || '查询失败');
-    const all = data.items || [];
+    let items = data.items;
+    if (data.job_id) {
+      items = await pollBalanceJob(data.job_id, metaId);
+    }
+    const all = items || [];
     importedKeyState.items = all;
     importedKeyState.byKind[kind] = all.filter((item) => {
       const prov = (item.kind || '').toLowerCase();
@@ -1167,6 +1174,17 @@ async function refreshImportedKeys(kind, { sync = true, announce = true } = {}) 
     $(metaId).textContent = '查询失败: ' + err.message;
     $(resultsId).innerHTML = `<div class="empty">${escapeHtml(err.message)}</div>`;
   } finally { btn.disabled = false; }
+}
+async function pollBalanceJob(jobId, metaId) {
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    const resp = await fetch('/api/imported-keys/balance-job/' + encodeURIComponent(jobId));
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || '查询任务失败');
+    $(metaId).textContent = `查询中… ${data.done || 0}/${data.total || 0}`;
+    if (data.status === 'done') return data.items || [];
+    if (data.status === 'error') throw new Error(data.error || '查询任务失败');
+  }
 }
 async function deleteImportedKeys(kind, accountIds) {
   if (!accountIds.length) return;
@@ -1629,6 +1647,16 @@ class Handler(BaseHTTPRequestHandler):
                 data = {key: value for key, value in job.items() if key != "thread"}
             self._json(200, data)
             return
+        if path.startswith("/api/imported-keys/balance-job/"):
+            job_id = path.rsplit("/", 1)[-1]
+            with BALANCE_JOBS_LOCK:
+                job = BALANCE_JOBS.get(job_id)
+                if not job:
+                    self._json(404, {"error": "balance job not found"})
+                    return
+                data = {key: value for key, value in job.items() if key != "thread"}
+            self._json(200, data)
+            return
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -1893,47 +1921,67 @@ class Handler(BaseHTTPRequestHandler):
                     min_balance = float(payload.get("min_balance")) if payload.get("min_balance") not in (None, "") else core.DEFAULT_MIN_BALANCE
                 except (TypeError, ValueError):
                     min_balance = core.DEFAULT_MIN_BALANCE
-                results = []
-                for item in inventory.get("items", []):
-                    entry = {
-                        "account_id": item.get("account_id"),
-                        "name": item.get("name", ""),
-                        "base_url": item.get("base_url", ""),
-                        "has_key": item.get("has_key", False),
-                        "masked_key": item.get("masked_key", ""),
-                        "key_hash": item.get("key_hash", ""),
-                        "kind": item.get("base_url_provider") or "",
-                    }
-                    if not item.get("has_key"):
-                        entry.update({"ok": False, "status": "no_key", "error": "本地没有该账号的明文 key"})
-                        results.append(entry)
-                        continue
-                    kind = item.get("base_url_provider") or ""
-                    if kind not in ("hf", "boh"):
-                        entry.update({"ok": False, "status": "unknown_provider", "error": "无法识别该 base_url 的供应商"})
-                        results.append(entry)
-                        continue
-                    balance = core.query_api_key_balance(
-                        kind, item.get("api_key", ""), base_url=item.get("base_url", ""), proxy=proxy,
+                items = inventory.get("items", [])
+                # 可选按供应商过滤，避免 1900+ 个账号时两个页签都查一遍
+                kind_filter = str(payload.get("api_key_kind") or "").strip().lower()
+                if kind_filter in ("hf", "boh"):
+                    items = [item for item in items if (item.get("base_url_provider") or "") in (kind_filter, "")]
+
+                def do_query(progress=None):
+                    return core.query_imported_key_balances(
+                        items, proxy=proxy, min_balance=min_balance, progress=progress,
                     )
-                    status, amount = core.classify_balance(kind, balance, min_balance=min_balance)
-                    entry.update({
-                        "ok": bool(balance.get("ok")),
-                        "status": status,
-                        "amount": amount,
-                        "error": balance.get("error", ""),
-                        "balance": balance.get("balance"),
-                        "balance_cny": balance.get("balance_cny"),
-                        "currency": balance.get("currency"),
-                        "photon": balance.get("photon"),
-                        "raw": balance.get("raw"),
+
+                warnings = sync_warnings + list(inventory.get("warnings", []))
+                if payload.get("async"):
+                    job_id = uuid.uuid4().hex
+                    job = {
+                        "id": job_id,
+                        "status": "running",
+                        "done": 0,
+                        "total": len(items),
+                        "items": [],
+                        "warnings": warnings,
+                        "min_balance": min_balance,
+                    }
+                    with BALANCE_JOBS_LOCK:
+                        BALANCE_JOBS[job_id] = job
+                        # 只保留最近 10 个任务
+                        for stale in list(BALANCE_JOBS)[:-10]:
+                            BALANCE_JOBS.pop(stale, None)
+
+                    def _progress(done, total):
+                        with BALANCE_JOBS_LOCK:
+                            job["done"] = done
+                            job["total"] = total
+
+                    def _run():
+                        try:
+                            results = do_query(_progress)
+                            with BALANCE_JOBS_LOCK:
+                                job["items"] = results
+                                job["done"] = len(results)
+                                job["status"] = "done"
+                        except Exception as exc:  # noqa: BLE001
+                            with BALANCE_JOBS_LOCK:
+                                job["status"] = "error"
+                                job["error"] = str(exc)
+
+                    threading.Thread(target=_run, daemon=True).start()
+                    self._json(200, {
+                        "job_id": job_id,
+                        "total": len(items),
+                        "min_balance": min_balance,
+                        "warnings": warnings,
                     })
-                    results.append(entry)
+                    return
+
+                results = do_query()
                 self._json(200, {
                     "items": results,
                     "total": len(results),
                     "min_balance": min_balance,
-                    "warnings": sync_warnings + list(inventory.get("warnings", [])),
+                    "warnings": warnings,
                 })
             except Exception as exc:  # noqa: BLE001
                 self._json(500, {"error": str(exc)})

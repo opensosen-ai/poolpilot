@@ -125,6 +125,28 @@ class Handler(BaseHTTPRequestHandler):
                 "total": len(results), "success": len(results) - failed, "failed": failed, "results": results
             }})
             return
+        if parsed.path == "/api/v1/admin/accounts/batch-delete":
+            if STATE.get("no_batch_delete"):
+                self._read_json()
+                self._send_json(404, {"code": 404, "message": "not found"})
+                return
+            body = self._read_json()
+            ids = [int(x) for x in (body.get("account_ids") or [])]
+            before = {a.get("id") for a in STATE["apikey_accounts"]}
+            success_ids = [i for i in ids if i in before]
+            failed_ids = [i for i in ids if i not in before]
+            STATE["apikey_accounts"] = [a for a in STATE["apikey_accounts"] if a.get("id") not in success_ids]
+            STATE["deleted"].extend(success_ids)
+            self._send_json(200, {"code": 0, "message": "success", "data": {
+                "total": len(ids),
+                "success": len(success_ids),
+                "failed": len(failed_ids),
+                "success_ids": success_ids,
+                "failed_ids": failed_ids,
+                "errors": [{"account_id": i, "error": "account not found"} for i in failed_ids],
+            }})
+            return
+        self._read_json()
         self._send_json(404, {"code": 404, "message": "not found"})
 
     def do_PUT(self):

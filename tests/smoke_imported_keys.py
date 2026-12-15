@@ -165,6 +165,48 @@ assert g.classify_balance("boh", {"ok": True, "balance": "0", "balance_cny": "0"
 assert g.classify_balance("boh", {"ok": False, "error": "x"}) == ("error", None)
 
 print("IMPORTED KEYS OK", sorted(by_id), "deleted", sorted(deleted["deleted"]))
+
+# 6) async 后台任务模式 + 进度轮询
+server2 = webui.ThreadingHTTPServer(("127.0.0.1", 18905), webui.Handler)
+server2.cfg = dict(server.cfg)
+threading.Thread(target=server2.serve_forever, daemon=True).start()
+
+
+def post2(path, payload):
+    req = urllib.request.Request(
+        "http://127.0.0.1:18905" + path,
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    return json.loads(urllib.request.urlopen(req, timeout=15).read())
+
+
+import time  # noqa: E402
+
+job = post2("/api/imported-keys/balance", {"site": sub_base, "admin_key": "admin-test-key", "async": True, "sync": False})
+assert job.get("job_id"), job
+for _ in range(50):
+    state = json.loads(urllib.request.urlopen(f"http://127.0.0.1:18905/api/imported-keys/balance-job/{job['job_id']}", timeout=15).read())
+    if state.get("status") != "running":
+        break
+    time.sleep(0.1)
+assert state["status"] == "done", state
+assert state["done"] == state["total"] == 2, state
+assert {item["account_id"] for item in state["items"]} == {5101, 5104}, state["items"]
+
+# 7) 批量删除失败时回退逐条删除（模拟老版本 sub2api 无 batch-delete）
+mock_sub2api_server.STATE["no_batch_delete"] = True
+mock_sub2api_server.STATE["apikey_accounts"].append({
+    "id": 5105, "name": "boh-dup", "platform": "openai", "type": "apikey",
+    "credentials": {"base_url": boh_base}, "extra": {}, "group_ids": [4],
+})
+res2 = post2("/api/imported-keys/delete", {"site": sub_base, "admin_key": "admin-test-key", "account_ids": [5105]})
+assert res2["deleted"] == [5105] and not res2["failed"], res2
+assert 5105 not in {a["id"] for a in mock_sub2api_server.STATE["apikey_accounts"]}
+
+print("ASYNC + BATCH FALLBACK OK")
+server2.shutdown()
+
 server.shutdown()
 sub_srv.shutdown()
 boh_srv.shutdown()
