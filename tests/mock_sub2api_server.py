@@ -29,6 +29,8 @@ STATE = {
     ]
     if __import__("os").environ.get("MOCK_EXISTING") == "1"
     else [],
+    # 已存在的 apikey 账号，用于去重测试（按 base_url + api_key 匹配）
+    "apikey_accounts": [],
 }
 
 
@@ -59,7 +61,12 @@ class Handler(BaseHTTPRequestHandler):
             ]})
             return
         if parsed.path == "/api/v1/admin/accounts":
-            items = STATE["existing"] if STATE["existing"] else []
+            query = urllib.parse.parse_qs(parsed.query)
+            account_type = (query.get("type") or [""])[0]
+            if account_type == "apikey":
+                items = list(STATE["apikey_accounts"])
+            else:
+                items = STATE["existing"] if STATE["existing"] else []
             self._send_json(200, {"code": 0, "message": "success", "data": {"items": items, "total": len(items), "page": 1, "page_size": 500}})
             return
         self._send_json(404, {"code": 404, "message": "not found"})
@@ -83,9 +90,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path.startswith("/api/v1/admin/accounts/"):
+            account_id = int(parsed.path.rsplit("/", 1)[-1])
             body = self._read_json()
-            STATE["updated"].append(body)
-            self._send_json(200, {"code": 0, "message": "success", "data": {"id": 7001}})
+            STATE["updated"].append({"id": account_id, "payload": body})
+            self._send_json(200, {"code": 0, "message": "success", "data": {"id": account_id}})
             return
         self._send_json(404, {"code": 404, "message": "not found"})
 

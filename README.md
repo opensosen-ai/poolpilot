@@ -141,7 +141,8 @@ gpt-5.5-codex=gpt-5.1-codex
 - 每个 key 生成一个账号，凭据写入 `credentials.base_url` + `credentials.api_key`
 - 账号名称按 `前缀-序号` 生成（如 `relay-1`、`relay-2`）；前缀留空时取 `base_url` 的主机名
 - 平台可选 `openai` / `anthropic` / `gemini` / `grok`
-- 空行与 `#` 开头的行忽略；重复的 key 自动去重
+- 空行与 `#` 开头的行忽略；同一批里重复的 key 自动去重
+- **已存在的 key 只更新不新建**：按 `base_url` + `api_key` 匹配，命中已有账号时更新凭据/分组等，保留原账号名称与 ID，不会重复建号
 - 同样支持模型映射，写入每个账号的 `credentials.model_mapping`
 
 命令行等价参数：

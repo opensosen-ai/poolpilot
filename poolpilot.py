@@ -765,6 +765,122 @@ class Sub2APIAdmin:
             return {"total": 0, "success": 0, "failed": 0, "results": []}
         return self.create_batch(payloads)
 
+    def list_api_key_accounts(self) -> list[dict[str, Any]]:
+        """列出已存在的 apikey 账号（用于按 base_url + api_key 去重）。"""
+        return self.list_accounts(platform="", account_type="apikey")
+
+    @staticmethod
+    def _api_key_identity(credentials: dict[str, Any]) -> tuple[str, str] | None:
+        """从凭据里取 (base_url, api_key) 作为账号唯一标识。"""
+        api_key = str(credentials.get("api_key") or "").strip()
+        if not api_key:
+            return None
+        base_url = str(credentials.get("base_url") or "").strip().rstrip("/").lower()
+        return base_url, api_key
+
+    def import_api_key_accounts_dedup(
+        self,
+        payloads: list[dict[str, Any]],
+        existing: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """导入 apikey 账号：base_url + api_key 已存在时只更新，不重复创建。
+
+        返回 {"total","success","failed","created","updated","skipped","results"}，
+        results 每项带 action = created / updated / skipped / failed。
+        """
+        if not payloads:
+            return {"total": 0, "success": 0, "failed": 0, "created": 0, "updated": 0, "skipped": 0, "results": []}
+
+        pool = list(existing) if existing is not None else self.list_api_key_accounts()
+        by_identity: dict[tuple[str, str], dict[str, Any]] = {}
+        for account in pool:
+            identity = self._api_key_identity(account.get("credentials") or {})
+            if identity:
+                by_identity.setdefault(identity, account)
+
+        to_create: list[dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
+        counts = {"created": 0, "updated": 0, "skipped": 0, "failed": 0}
+
+        for payload in payloads:
+            credentials = payload.get("credentials") or {}
+            identity = self._api_key_identity(credentials)
+            name = str(payload.get("name") or "")
+            target = by_identity.get(identity) if identity else None
+            if not target:
+                to_create.append(payload)
+                continue
+            account_id = target.get("id")
+            # 已有记录：保留原名称/备注，用新凭据、分组、并发等覆盖可更新字段
+            update_payload: dict[str, Any] = {
+                "name": target.get("name") or name,
+                "type": "apikey",
+                "credentials": credentials,
+                "extra": {**(target.get("extra") or {}), **(payload.get("extra") or {})},
+                "rate_multiplier": target.get("rate_multiplier"),
+                "auto_pause_on_expired": target.get("auto_pause_on_expired", True),
+                "confirm_mixed_channel_risk": True,
+            }
+            if payload.get("group_ids") is not None:
+                update_payload["group_ids"] = payload.get("group_ids")
+            elif target.get("group_ids") is not None:
+                update_payload["group_ids"] = target.get("group_ids")
+            if payload.get("concurrency") is not None:
+                update_payload["concurrency"] = payload.get("concurrency")
+            if payload.get("priority") is not None:
+                update_payload["priority"] = payload.get("priority")
+            if target.get("notes"):
+                update_payload["notes"] = target.get("notes")
+            elif payload.get("notes"):
+                update_payload["notes"] = payload.get("notes")
+            try:
+                updated = self.update_account(int(account_id), update_payload)
+                counts["updated"] += 1
+                results.append({
+                    "name": update_payload["name"],
+                    "success": True,
+                    "action": "updated",
+                    "account_id": int(updated.get("id") or account_id),
+                    "error": "",
+                })
+            except Exception as exc:  # noqa: BLE001
+                counts["failed"] += 1
+                results.append({
+                    "name": name,
+                    "success": False,
+                    "action": "failed",
+                    "account_id": account_id,
+                    "error": f"更新已有账号失败：{exc}",
+                })
+
+        if to_create:
+            response = self.create_batch(to_create)
+            by_name = {str(item.get("name") or ""): item for item in (response.get("results") or [])}
+            for payload in to_create:
+                item = by_name.get(str(payload.get("name") or ""))
+                ok = bool(item and item.get("success"))
+                if ok:
+                    counts["created"] += 1
+                else:
+                    counts["failed"] += 1
+                results.append({
+                    "name": payload.get("name", ""),
+                    "success": ok,
+                    "action": "created" if ok else "failed",
+                    "account_id": (item or {}).get("id"),
+                    "error": "" if ok else str((item or {}).get("error") or response.get("error") or "批量创建失败"),
+                })
+
+        return {
+            "total": len(payloads),
+            "success": counts["created"] + counts["updated"],
+            "failed": counts["failed"],
+            "created": counts["created"],
+            "updated": counts["updated"],
+            "skipped": counts["skipped"],
+            "results": results,
+        }
+
 
 def is_401_account(account: dict[str, Any]) -> bool:
     error = str(account.get("error_message") or "").lower()
@@ -1141,16 +1257,17 @@ def import_api_key_accounts_cli(args: argparse.Namespace, cfg: dict[str, Any]) -
         group_ids = resolve_group_ids(admin, group_ids, args.group_name or cfg.get("group_name", ""))
         for payload in payloads:
             payload["group_ids"] = group_ids
-    response = admin.import_api_key_accounts(payloads)
-    success = int(response.get("success") or 0)
-    failed = int(response.get("failed") or 0)
+    response = admin.import_api_key_accounts_dedup(payloads)
     print(f"sub2api: {site}")
     print(f"目标分组: {group_ids}")
-    print(f"导入 API Key 账号：成功 {success}，失败 {failed}")
+    print(
+        f"导入 API Key 账号：新建 {response.get('created', 0)}，"
+        f"更新已有 {response.get('updated', 0)}，失败 {response.get('failed', 0)}"
+    )
     for item in response.get("results") or []:
         if not item.get("success"):
             print(f"  ✗ {item.get('name')}: {item.get('error')}", file=sys.stderr)
-    return 0 if failed == 0 else 1
+    return 0 if not response.get("failed") else 1
 
 
 def run_batch(args: argparse.Namespace, cfg: dict[str, Any], accounts: list[AccountLine]) -> list[AccountResult]:

@@ -282,7 +282,7 @@ INDEX_HTML = r"""<!doctype html>
       <div class="card">
         <div class="card-title">API Key 账号 <span class="count">每行一个 key，共用一个 base_url</span></div>
         <textarea id="api_key_text" class="tall" spellcheck="false" autocomplete="off" placeholder="sk-aaaaaaaa&#10;sk-bbbbbbbb&#10;sk-cccccccc"></textarea>
-        <div class="hint">一行一个 API Key，会为每个 key 生成一个 sub2api <code>apikey</code> 账号，凭据写入 <code>base_url</code> + <code>api_key</code>。空行与 <code>#</code> 开头的行会被忽略；重复的 key 自动去重。</div>
+        <div class="hint">一行一个 API Key，会为每个 key 生成一个 sub2api <code>apikey</code> 账号，凭据写入 <code>base_url</code> + <code>api_key</code>。空行与 <code>#</code> 开头的行会被忽略；已存在的 key（按 base_url + api_key 匹配）只更新账号，不会重复创建。</div>
       </div>
       <div class="card">
         <div class="section-label">快速预设</div>
@@ -763,12 +763,16 @@ function formatCredit(item) {
   return JSON.stringify(raw);
 }
 function renderApiKeyResults(data) {
-  const s = {total: data.total || 0, success: data.success || 0, failed: data.failed || 0};
+  const s = {total: data.total || 0, created: data.created || 0, updated: data.updated || 0, failed: data.failed || 0};
   $('api_key_status').textContent = '导入完成';
-  $('api_key_summary').innerHTML = `<span class="pill">总计 ${s.total}</span><span class="pill ok">成功 ${s.success}</span><span class="pill bad">失败 ${s.failed}</span>`;
+  $('api_key_summary').innerHTML = `<span class="pill">总计 ${s.total}</span><span class="pill ok">新建 ${s.created}</span><span class="pill">已更新 ${s.updated}</span><span class="pill bad">失败 ${s.failed}</span>`;
+  const actionText = (item) => {
+    if (!item.success) return '失败';
+    return item.action === 'updated' ? '已更新（重复 key）' : '已入库';
+  };
   const rows = (data.results || []).map((item, i) => {
-    const cls = item.success ? 'ok' : 'bad';
-    return `<tr><td>${i+1}</td><td>${escapeHtml(item.name)}</td><td class="${cls}">${item.success ? '已入库' : '失败'}</td><td>${item.account_id || ''}</td><td>${escapeHtml(item.error || '')}</td></tr>`;
+    const cls = item.success ? (item.action === 'updated' ? 'skip' : 'ok') : 'bad';
+    return `<tr><td>${i+1}</td><td>${escapeHtml(item.name)}</td><td class="${cls}">${actionText(item)}</td><td>${item.account_id || ''}</td><td>${escapeHtml(item.error || '')}</td></tr>`;
   }).join('');
   $('api_key_results').innerHTML = rows
     ? `<table><thead><tr><th>#</th><th>账号名称</th><th>状态</th><th>账号ID</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`
@@ -1334,13 +1338,14 @@ class Handler(BaseHTTPRequestHandler):
                     group_ids = core.resolve_group_ids(_admin_from_values(payload, self.server.cfg), [], payload.get("group_name") or "")  # type: ignore[attr-defined]
                     for item in payloads:
                         item["group_ids"] = group_ids
-                response = _admin_from_values(payload, self.server.cfg).import_api_key_accounts(payloads)  # type: ignore[attr-defined]
+                response = _admin_from_values(payload, self.server.cfg).import_api_key_accounts_dedup(payloads)  # type: ignore[attr-defined]
                 results = [
                     {
                         "name": item.get("name", ""),
                         "success": bool(item.get("success")),
+                        "action": item.get("action", ""),
                         "error": item.get("error", ""),
-                        "account_id": item.get("id"),
+                        "account_id": item.get("account_id"),
                     }
                     for item in (response.get("results") or [])
                 ]
@@ -1348,6 +1353,8 @@ class Handler(BaseHTTPRequestHandler):
                     "total": len(payloads),
                     "success": int(response.get("success") or 0),
                     "failed": int(response.get("failed") or 0),
+                    "created": int(response.get("created") or 0),
+                    "updated": int(response.get("updated") or 0),
                     "results": results,
                     "warnings": errors,
                 })
