@@ -1433,7 +1433,7 @@ DEFAULT_MIN_BALANCE = 0.01
 
 
 def provider_of_base_url(base_url: str) -> str:
-    """根据 base_url 判断属于哪个供应商：boh / hf / ''。"""
+    """根据 base_url 判断属于哪个供应商：boh / hf / cql / ''。"""
     raw = str(base_url or "").strip()
     parsed = urlparse(raw)
     host = (parsed.hostname or "").lower()
@@ -1442,6 +1442,8 @@ def provider_of_base_url(base_url: str) -> str:
         return "boh"
     if "huggingface" in host:
         return "hf"
+    if host == "api.cql.ca" or host.endswith(".cql.ca") or "cql.ca" in host:
+        return "cql"
     return ""
 
 
@@ -1638,9 +1640,10 @@ def sync_api_key_store(admin: Sub2APIAdmin, store_path: str | Path) -> dict[str,
         entries.append(entry)
     if entries:
         apikey_vault.upsert(store_path, entries)
-        # 对已知 account_ids 做精确校准（防止旧数据残留错误的单个 account_id）
-        for key_hash, ids in account_groups.items():
-            apikey_vault.set_account_ids(store_path, key_hash, ids)
+        # 对已知 account_ids 做精确校准（防止旧数据残留错误的单个 account_id）。
+        # 一次批量写入：逐个 set_account_ids 会对整个 JSON 文件做 N 次读写（O(n^2)），
+        # 2000+ 账号时耗时 ~90s，会触发 Cloudflare 超时。
+        apikey_vault.set_account_ids_batch(store_path, account_groups)
     warnings = list(pair_warnings)
     if entries and linked == 0 and listed:
         warnings.append("已同步明文 key，但未能关联到账号 ID；请重新导入一次对应 key 以建立关联")

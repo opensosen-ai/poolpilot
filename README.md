@@ -132,9 +132,9 @@ gpt-5.5-codex=gpt-5.1-codex
 
 ### 7. API Key 账号导入
 
-控制台左侧是页签导航，共四个页签：**基础设置**（sub2api 地址与管理员凭据，下面三个页签共用）、**GPT 账号登录**（邮箱/密码/2FA）、**HF 密钥导入**（HuggingFace Router）和 **BOH 密钥导入**（Bohrium Model Gateway）。每个页签只显示自己的内容。
+控制台左侧是页签导航，共五个页签：**基础设置**（sub2api 地址与管理员凭据，下面四个页签共用）、**GPT 账号登录**（邮箱/密码/2FA）、**HF 密钥导入**（HuggingFace Router）、**BOH 密钥导入**（Bohrium Model Gateway）和 **CQL 密钥导入**（Canada Quant Labs API，`https://api.cql.ca/v1`）。每个页签只显示自己的内容。
 
-「HF / BOH 密钥导入」页签用于把一行一个的上游 API Key 导入成 sub2api 的 `apikey` 账号：
+「HF / BOH / CQL 密钥导入」页签用于把一行一个的上游 API Key 导入成 sub2api 的 `apikey` 账号：
 
 - **每行一个 key**，所有 key 共用一个 `base_url`
 - **供应商预设**：点「HuggingFace」或「Bohrium」一键填好 base_url、平台、前缀和模型映射，可再手动微调
@@ -178,6 +178,15 @@ kimi-k3.1-pro=moonshotai/Kimi-K3.1-Pro
 
 Bohrium 的模型 ID 本身就是请求名，**不需要模型映射**，预设故意留空（sub2api 空映射 = 放行全部模型）。点「获取支持模型」可拉出当前网关支持的全部模型 ID（例如 `deepseek-v4.1-flash-1214`、`kimi-k3`、`glm-5.4`、`qwen4-max` 等）。
 
+**CQL 预设**（base_url 为 `https://api.cql.ca/v1`，账号前缀 `cql`，平台 openai）：
+
+```text
+deepseek-v4.1-flash-1214=DeepSeek-V4.1-Flash-1214
+deepseek-v4.1-flash=DeepSeek-V4.1-Flash-1214
+```
+
+即请求 `deepseek-v4.1-flash-1214` 或 `deepseek-v4.1-flash` 都会映射到 CQL 上游模型 ID `DeepSeek-V4.1-Flash-1214`。CQL 账号导入时同样会写入 `extra.openai_responses_mode=force_chat_completions`，强制走 `/v1/chat/completions`。
+
 > ⚠️ 注意：sub2api 的 `model_mapping` 非空时是**白名单**语义——只有映射里列出的模型才会被调度到这个账号。HuggingFace 预设只列了 5 个常用模型，想用其他模型时往「模型映射」里补一条 `模型名=模型名` 即可。
 
 ---
@@ -189,6 +198,8 @@ Bohrium 的模型 ID 本身就是请求名，**不需要模型映射**，预设�
 | `data/web-settings.json` | Web 端保存的站点、管理员凭据、分组、代理等 |
 | `data/accounts-draft.txt` | 账号输入框的服务器本地草稿，权限 600 |
 | `data/accounts-vault.json` | 本地账号库，含邮箱、密码、2FA 密钥 |
+| `data/apikey-keys.json` | 本地 API Key 私密库（明文 key + 账号 ID 映射，供余额查询/去重） |
+| `data/hf-apikeys-draft.txt` / `boh-apikeys-draft.txt` / `cql-apikeys-draft.txt` | 各页签 API Key 输入框草稿 |
 | `config.json` | 容器首次启动使用的初始配置（可被 Web 设置覆盖） |
 
 所有文件权限应为 `600`。`data/` 需要挂载到持久卷，容器重启后配置不会丢失。

@@ -75,3 +75,10 @@ assert not result["ok"] and result["error"], result
 
 print("MODELS OK", [m["id"] for m in g.fetch_supported_models(base, api_key="k")["models"]])
 srv.shutdown()
+
+# 6) CQL provider detection
+assert g.provider_of_base_url("https://api.cql.ca/v1") == "cql"
+assert g.provider_of_base_url("https://api.cql.ca") == "cql"
+assert g.provider_of_base_url("https://open.bohrium.com/openapi/model-gateway/v1") == "boh"
+assert g.provider_of_base_url("https://router.huggingface.co/v1") == "hf"
+print("CQL PROVIDER OK")

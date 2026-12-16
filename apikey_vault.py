@@ -189,28 +189,48 @@ def upsert(path: str | Path, entries: list[dict[str, Any]] | dict[str, Any]) -> 
 
 def set_account_ids(path: str | Path, key_hash: str, account_ids: list[int]) -> bool:
     """Replace the account ids of an entry (exact set, no merge)."""
-    wanted = []
-    for value in account_ids or []:
-        try:
-            aid = int(value)
-        except (TypeError, ValueError):
-            continue
-        if aid not in wanted:
-            wanted.append(aid)
+    return set_account_ids_batch(path, {key_hash: account_ids}) > 0
+
+
+def set_account_ids_batch(path: str | Path, mapping: dict[str, list[int]]) -> int:
+    """Replace account ids for many entries with a single load/save.
+
+    Returns the number of entries updated. One read + one write for the whole
+    batch (previously each entry rewrote the entire JSON file, which made a
+    full sync O(n^2) — ~90s for 2000 accounts, exceeding proxy timeouts).
+    """
+    if not mapping:
+        return 0
+    cleaned: dict[str, list[int]] = {}
+    for key_hash, account_ids in mapping.items():
+        wanted: list[int] = []
+        for value in account_ids or []:
+            try:
+                aid = int(value)
+            except (TypeError, ValueError):
+                continue
+            if aid not in wanted:
+                wanted.append(aid)
+        cleaned[str(key_hash).strip().lower()] = wanted
     with _LOCK:
         keys = load(path)
-        entry = keys.get(str(key_hash).strip().lower())
-        if not entry:
-            return False
-        if wanted:
-            entry["account_ids"] = wanted
-            entry["account_id"] = wanted[0]
-        else:
-            entry.pop("account_ids", None)
-            entry.pop("account_id", None)
-        entry["updated_at"] = now_iso()
-        save(path, keys)
-        return True
+        updated = 0
+        now = now_iso()
+        for key_hash, wanted in cleaned.items():
+            entry = keys.get(key_hash)
+            if not entry:
+                continue
+            if wanted:
+                entry["account_ids"] = wanted
+                entry["account_id"] = wanted[0]
+            else:
+                entry.pop("account_ids", None)
+                entry.pop("account_id", None)
+            entry["updated_at"] = now
+            updated += 1
+        if updated:
+            save(path, keys)
+        return updated
 
 
 def remove(

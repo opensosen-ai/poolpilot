@@ -155,6 +155,18 @@ def save_boh_draft(cfg: dict[str, Any], text: str) -> None:
     _write_private(boh_api_key_draft_path(cfg), str(text or ""))
 
 
+def cql_api_key_draft_path(cfg: dict[str, Any]) -> Path:
+    return settings_path(cfg).parent / "cql-apikeys-draft.txt"
+
+
+def load_cql_draft(cfg: dict[str, Any]) -> str:
+    return _load_text(cql_api_key_draft_path(cfg))
+
+
+def save_cql_draft(cfg: dict[str, Any], text: str) -> None:
+    _write_private(cql_api_key_draft_path(cfg), str(text or ""))
+
+
 def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:
     raw_group_ids = cfg.get("group_ids")
     if not isinstance(raw_group_ids, list):
@@ -186,4 +198,8 @@ def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:
         "boh_prefix": cfg.get("boh_prefix", cfg.get("api_key_prefix")),
         "boh_model_mapping": cfg.get("boh_model_mapping"),
         "boh_group_id": cfg.get("boh_group_id", cfg.get("api_key_group_id", "")),
+        "cql_base_url": cfg.get("cql_base_url"),
+        "cql_prefix": cfg.get("cql_prefix"),
+        "cql_model_mapping": cfg.get("cql_model_mapping"),
+        "cql_group_id": cfg.get("cql_group_id", ""),
     }

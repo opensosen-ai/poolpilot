@@ -299,6 +299,10 @@ INDEX_HTML = r"""<!doctype html>
         <span class="nav-ico">BOH</span>
         <span class="nav-text">BOH 密钥导入</span>
       </button>
+      <button class="nav-item" data-tab="cql" type="button" role="tab" aria-selected="false">
+        <span class="nav-ico">CQL</span>
+        <span class="nav-text">CQL 密钥导入</span>
+      </button>
     </nav>
     <div class="sidebar-foot">
       <div class="site-chip" id="site_indicator">未配置站点</div>
@@ -549,6 +553,63 @@ INDEX_HTML = r"""<!doctype html>
         </div>
       </section>
 
+      <!-- ============ CQL 密钥导入 ============ -->
+      <section id="panel-cql" class="panel" hidden>
+        <header class="page-head">
+          <h2>CQL 密钥导入</h2>
+          <p>导入 Canada Quant Labs API（api.cql.ca）的 API Key，一行一个 key，共用一个 base_url。</p>
+        </header>
+        <div class="grid">
+          <div class="card">
+            <div class="card-title">CQL API Key <span class="count">每行一个 key</span></div>
+            <textarea id="cql_api_key_text" class="tall" spellcheck="false" autocomplete="off" placeholder="cql-xxxxxxxx-…&#10;cql-yyyyyyyy-…"></textarea>
+            <div class="hint">一行一个 API Key，会为每个 key 生成一个 sub2api <code>apikey</code> 账号，凭据写入 <code>base_url</code> + <code>api_key</code>，并强制 <code>openai_responses_mode=force_chat_completions</code>（走 <code>/v1/chat/completions</code>）。空行与 <code>#</code> 开头的行会被忽略；导入成功后该行会自动从输入框移除，失败的行保留。已存在的 key（按 base_url + key 指纹匹配）只更新原账号，不会重复创建。</div>
+          </div>
+          <div class="card">
+            <div class="section-label">账号设置</div>
+            <label for="cql_base_url">base_url（所有 key 共用）</label>
+            <input id="cql_base_url" placeholder="https://api.cql.ca/v1" autocomplete="off">
+            <div class="row">
+              <div><label for="cql_prefix">账号名称前缀</label><input id="cql_prefix" placeholder="cql"></div>
+              <div><label>平台</label><div class="readonly-pill">openai</div></div>
+            </div>
+            <div class="hint">名称生成规则：<code>前缀-序号</code>，如 <code>cql-1</code>、<code>cql-2</code>。</div>
+            <label for="cql_model_mapping">模型映射（每行一条：请求模型=上游模型）</label>
+            <textarea id="cql_model_mapping" class="short" spellcheck="false" autocomplete="off"></textarea>
+            <div class="hint">把请求模型名映射到 CQL 上游模型 ID <code>DeepSeek-V4.1-Flash-1214</code>；两个别名都可以用。清空则放行全部模型。</div>
+            <div class="section-label" style="margin-top:18px">导入目标</div>
+            <label>导入分组</label>
+            <div class="dd-wrap">
+              <div class="dd">
+                <button id="cql_group_trigger" type="button" class="dd-trigger" aria-expanded="false"><span class="dd-label placeholder">默认分组</span><span class="dd-caret"></span></button>
+                <div id="cql_group_panel" class="dd-panel" hidden>
+                  <input id="cql_group_search" class="dd-search" placeholder="筛选分组…" autocomplete="off">
+                  <div id="cql_group_options" class="dd-options"></div>
+                </div>
+              </div>
+              <button id="load_cql_groups" type="button" class="btn ghost btn-sm">获取分组</button>
+            </div>
+            <div class="multi-hint">留空则沿用「GPT 账号登录」里的导入分组 / 站点默认分组。</div>
+            <button id="cql_import" class="btn">导入 CQL 密钥</button>
+            <div class="btn-row">
+              <button id="cql_fetch_models" type="button" class="btn ghost">获取支持模型</button>
+            </div>
+          </div>
+        </div>
+        <div class="card" id="cql_models_card" hidden>
+          <div class="key-out">
+            <div class="card-title">支持的模型 <span class="count" id="cql_models_meta"></span></div>
+            <button id="cql_copy_models" type="button" class="btn ghost btn-sm">复制模型 ID</button>
+          </div>
+          <div id="cql_models_results" class="scroll-y table-wrap"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">导入结果 <span class="count" id="cql_status">等待任务…</span></div>
+          <div class="summary" id="cql_summary"></div>
+          <div id="cql_results" class="table-wrap"><div class="empty">尚未导入 CQL 密钥</div></div>
+        </div>
+      </section>
+
     </div>
   </main>
 </div>
@@ -557,6 +618,27 @@ let jobId = null;
 let savedSettings = {};
 const $ = (id) => document.getElementById(id);
 let groupChoices = [];
+
+// 统一解析接口响应：Cloudflare 超时/502 或代理错误会返回 HTML 页面，
+// 直接 resp.json() 会抛出 "Unexpected token '<'"。这里先按文本读取，
+// 非 JSON 时给出可读的错误（包含 HTTP 状态码和响应片段）。
+async function readJson(resp) {
+  const text = await resp.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch (err) {
+    const snippet = text.replace(/\s+/g, ' ').slice(0, 120);
+    const hint = /<(!doctype|html)/i.test(text)
+      ? '服务返回了 HTML 页面（通常是请求超时或被代理拦截）'
+      : '服务返回了非 JSON 响应';
+    throw new Error(`${hint}（HTTP ${resp.status}）：${snippet}`);
+  }
+  if (!resp.ok && data && typeof data === 'object' && !data.error) {
+    data.error = `HTTP ${resp.status}`;
+  }
+  return data;
+}
 
 const HF_DEFAULTS = {
   base_url: 'https://router.huggingface.co/v1',
@@ -574,6 +656,14 @@ const BOH_DEFAULTS = {
   prefix: 'bohrium',
   model_mapping: '',
 };
+const CQL_DEFAULTS = {
+  base_url: 'https://api.cql.ca/v1',
+  prefix: 'cql',
+  model_mapping: [
+    'deepseek-v4.1-flash-1214=DeepSeek-V4.1-Flash-1214',
+    'deepseek-v4.1-flash=DeepSeek-V4.1-Flash-1214',
+  ].join('\n'),
+};
 
 /* ---------- 主题 ---------- */
 function applyTheme(theme) {
@@ -589,7 +679,7 @@ $('theme_toggle').addEventListener('click', () => {
 applyTheme((() => { try { return localStorage.getItem('poolpilot-theme') || 'dark'; } catch (err) { return 'dark'; } })());
 
 /* ---------- 左侧页签切换 ---------- */
-const TAB_NAMES = ['basic', 'gpt', 'hf', 'boh'];
+const TAB_NAMES = ['basic', 'gpt', 'hf', 'boh', 'cql'];
 function switchTab(name) {
   if (!TAB_NAMES.includes(name)) name = 'basic';
   document.querySelectorAll('.nav-item').forEach((item) => {
@@ -614,8 +704,9 @@ const DROPDOWNS = {
   gpt: { trigger: 'group_trigger', panel: 'group_panel', options: 'group_options', search: 'group_search', cls: 'group-checkbox', max: 2, empty: '请选择分组' },
   hf: { trigger: 'hf_group_trigger', panel: 'hf_group_panel', options: 'hf_group_options', search: 'hf_group_search', cls: 'hf-group-checkbox', max: 1, empty: '默认分组' },
   boh: { trigger: 'boh_group_trigger', panel: 'boh_group_panel', options: 'boh_group_options', search: 'boh_group_search', cls: 'boh-group-checkbox', max: 1, empty: '默认分组' },
+  cql: { trigger: 'cql_group_trigger', panel: 'cql_group_panel', options: 'cql_group_options', search: 'cql_group_search', cls: 'cql-group-checkbox', max: 1, empty: '默认分组' },
 };
-const selectedGroups = { gpt: [], hf: [], boh: [] };
+const selectedGroups = { gpt: [], hf: [], boh: [], cql: [] };
 
 function updateGroupTrigger(kind) {
   const cfg = DROPDOWNS[kind];
@@ -716,9 +807,11 @@ function gptConfig() {
   };
 }
 function providerConfig(kind) {
-  const ids = kind === 'hf'
-    ? { text: 'hf_api_key_text', base: 'hf_base_url', prefix: 'hf_prefix', mapping: 'hf_model_mapping' }
-    : { text: 'boh_api_key_text', base: 'boh_base_url', prefix: 'boh_prefix', mapping: 'boh_model_mapping' };
+  const ids = {
+    hf: { text: 'hf_api_key_text', base: 'hf_base_url', prefix: 'hf_prefix', mapping: 'hf_model_mapping' },
+    boh: { text: 'boh_api_key_text', base: 'boh_base_url', prefix: 'boh_prefix', mapping: 'boh_model_mapping' },
+    cql: { text: 'cql_api_key_text', base: 'cql_base_url', prefix: 'cql_prefix', mapping: 'cql_model_mapping' },
+  }[kind];
   return {
     ...basicConfig(),
     api_key_kind: kind,
@@ -733,6 +826,7 @@ function providerConfig(kind) {
 function fullSettingsPayload() {
   const hf = providerConfig('hf');
   const boh = providerConfig('boh');
+  const cql = providerConfig('cql');
   return {
     ...gptConfig(),
     accounts_text: $('accounts').value,
@@ -746,11 +840,16 @@ function fullSettingsPayload() {
     boh_prefix: boh.api_key_prefix,
     boh_model_mapping: boh.api_key_model_mapping,
     boh_group_id: boh.api_key_group_id,
+    cql_api_key_text: cql.api_key_text,
+    cql_base_url: cql.api_key_base_url,
+    cql_prefix: cql.api_key_prefix,
+    cql_model_mapping: cql.api_key_model_mapping,
+    cql_group_id: cql.api_key_group_id,
   };
 }
 async function saveSettings() {
   const resp = await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(fullSettingsPayload())});
-  const data = await resp.json();
+  const data = await readJson(resp);
   if (!resp.ok) throw new Error(data.error || '保存配置失败');
   savedSettings = data.settings || {};
   return data.settings;
@@ -765,7 +864,7 @@ function updateSiteChip() {
 async function loadSettings() {
   try {
     const resp = await fetch('/api/settings');
-    const data = await resp.json();
+    const data = await readJson(resp);
     const s = data.settings || {};
     savedSettings = s;
     $('accounts').value = s.accounts_text || '';
@@ -779,6 +878,7 @@ async function loadSettings() {
     selectedGroups.gpt = Array.isArray(s.group_ids) ? s.group_ids.map(String).slice(0, 2) : [];
     if (s.hf_group_id) selectedGroups.hf = [String(s.hf_group_id)];
     if (s.boh_group_id) selectedGroups.boh = [String(s.boh_group_id)];
+    if (s.cql_group_id) selectedGroups.cql = [String(s.cql_group_id)];
     $('hf_base_url').value = s.hf_base_url || HF_DEFAULTS.base_url;
     $('hf_prefix').value = s.hf_prefix || HF_DEFAULTS.prefix;
     $('hf_model_mapping').value = (s.hf_model_mapping === null || s.hf_model_mapping === undefined) ? HF_DEFAULTS.model_mapping : s.hf_model_mapping;
@@ -787,6 +887,10 @@ async function loadSettings() {
     $('boh_prefix').value = s.boh_prefix || BOH_DEFAULTS.prefix;
     $('boh_model_mapping').value = s.boh_model_mapping || BOH_DEFAULTS.model_mapping;
     $('boh_api_key_text').value = s.boh_api_key_text || '';
+    $('cql_base_url').value = s.cql_base_url || CQL_DEFAULTS.base_url;
+    $('cql_prefix').value = s.cql_prefix || CQL_DEFAULTS.prefix;
+    $('cql_model_mapping').value = (s.cql_model_mapping === null || s.cql_model_mapping === undefined) ? CQL_DEFAULTS.model_mapping : s.cql_model_mapping;
+    $('cql_api_key_text').value = s.cql_api_key_text || '';
     updateSiteChip();
   } catch (err) {}
 }
@@ -800,7 +904,7 @@ async function refreshGroups(errorTargetId) {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify(basicConfig())
     });
-    const data = await resp.json();
+    const data = await readJson(resp);
     if (!resp.ok) throw new Error(data.error || '获取分组失败');
     groupChoices = Array.isArray(data.items) ? data.items : [];
     if (!groupDefaultsApplied) {
@@ -811,7 +915,7 @@ async function refreshGroups(errorTargetId) {
         selectedGroups.gpt = wanted.slice(0, 2);
       }
     }
-    ['gpt', 'hf', 'boh'].forEach(renderGroupDropdown);
+    ['gpt', 'hf', 'boh', 'cql'].forEach(renderGroupDropdown);
     if (errorTargetId) $(errorTargetId).textContent = '分组已更新（' + groupChoices.length + ' 个）';
   } catch (err) {
     if (errorTargetId) $(errorTargetId).textContent = '获取分组失败: ' + err.message;
@@ -832,7 +936,7 @@ $('start').addEventListener('click', async () => {
   $('status').textContent = '正在提交…';
   try {
     const resp = await fetch('/api/jobs', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
-    const data = await resp.json();
+    const data = await readJson(resp);
     if (!resp.ok) throw new Error(data.error || '提交失败');
     jobId = data.job_id;
     poll();
@@ -844,7 +948,7 @@ $('start').addEventListener('click', async () => {
 async function poll() {
   if (!jobId) return;
   const resp = await fetch('/api/jobs/' + jobId);
-  const data = await resp.json();
+  const data = await readJson(resp);
   $('status').textContent = data.status_text || data.status;
   const s = data.summary || {};
   $('summary').innerHTML = `<span class="pill">总计 ${s.total ?? 0}</span><span class="pill ok">成功 ${s.success ?? 0}</span><span class="pill bad">失败 ${s.failed ?? 0}</span>`;
@@ -867,7 +971,7 @@ async function poll() {
 async function loadVault() {
   try {
     const resp = await fetch('/api/vault');
-    const data = await resp.json();
+    const data = await readJson(resp);
     const items = data.items || [];
     if (!items.length) { $('vault').innerHTML = '<div class="empty">暂无已保存账号</div>'; return; }
     const rows = items.map((item) => `<tr><td><input class="vault-check" type="checkbox" value="${escapeHtml(item.email)}" style="width:auto"></td><td>${escapeHtml(item.email)}</td><td>${escapeHtml(item.last_status || '')}</td><td>${escapeHtml(item.last_plan || '')}</td><td>${escapeHtml(item.last_login_at || '')}</td><td>${escapeHtml(item.last_workspace_name || '')}</td></tr>`).join('');
@@ -880,7 +984,7 @@ async function loadAccounts() {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify(basicConfig())
     });
-    const data = await resp.json();
+    const data = await readJson(resp);
     if (!resp.ok) throw new Error(data.error || '获取账号列表失败');
     const items = data.items || [];
     if (!items.length) { $('accounts_table').innerHTML = '<div class="empty">sub2api 中没有 OpenAI OAuth 账号</div>'; }
@@ -894,7 +998,7 @@ async function loadAccounts() {
 async function loadScanState() {
   try {
     const resp = await fetch('/api/scan401/schedule');
-    const data = await resp.json();
+    const data = await readJson(resp);
     const state = data.state || {};
     $('auto_scan').checked = !!state.enabled;
     $('scan_interval').value = state.interval_minutes || 10;
@@ -924,8 +1028,14 @@ const PROVIDERS = {
     modelsCard: 'boh_models_card', modelsMeta: 'boh_models_meta', modelsResults: 'boh_models_results', copyBtn: 'boh_copy_models',
     balanceCard: 'boh_balance_card', balanceMeta: 'boh_balance_meta', balanceResults: 'boh_balance_results',
   },
+  cql: {
+    text: 'cql_api_key_text', base: 'cql_base_url', prefix: 'cql_prefix', mapping: 'cql_model_mapping',
+    importBtn: 'cql_import', fetchBtn: 'cql_fetch_models',
+    status: 'cql_status', summary: 'cql_summary', results: 'cql_results',
+    modelsCard: 'cql_models_card', modelsMeta: 'cql_models_meta', modelsResults: 'cql_models_results', copyBtn: 'cql_copy_models',
+  },
 };
-const lastModels = { hf: [], boh: [] };
+const lastModels = { hf: [], boh: [], cql: [] };
 
 function renderProviderResults(kind, data) {
   const cfg = PROVIDERS[kind];
@@ -966,7 +1076,7 @@ Object.keys(PROVIDERS).forEach((kind) => {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify(providerConfig(kind))
       });
-      const data = await resp.json();
+      const data = await readJson(resp);
       if (!resp.ok) throw new Error(data.error || '导入失败');
       renderProviderResults(kind, data);
     } catch (err) {
@@ -986,7 +1096,7 @@ Object.keys(PROVIDERS).forEach((kind) => {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({api_key_base_url: baseUrl, api_key_text: $(cfg.text).value, proxy: $('proxy').value.trim()})
       });
-      const data = await resp.json();
+      const data = await readJson(resp);
       if (!resp.ok) throw new Error(data.error || '获取失败');
       const models = data.models || [];
       lastModels[kind] = models.map((m) => m.id);
@@ -1052,6 +1162,7 @@ function formatCredit(item) {
 }
 Object.keys(PROVIDERS).forEach((kind) => {
   const cfg = PROVIDERS[kind];
+  if (!cfg.checkBalanceBtn) return; // CQL 没有余额接口
   $(cfg.checkBalanceBtn).addEventListener('click', async () => {
     const text = $(cfg.text).value.trim();
     if (!text) { alert('请先粘贴 API Key，每行一个'); return; }
@@ -1068,7 +1179,7 @@ Object.keys(PROVIDERS).forEach((kind) => {
           proxy: $('proxy').value.trim(),
         })
       });
-      const data = await resp.json();
+      const data = await readJson(resp);
       if (!resp.ok) throw new Error(data.error || '查询失败');
       const items = data.items || [];
       const okCount = items.filter((item) => item.ok).length;
@@ -1159,7 +1270,7 @@ async function refreshImportedKeys(kind, { sync = true, announce = true } = {}) 
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({...basicConfig(), sync, api_key_kind: kind, async: true, min_balance: 0.01})
     });
-    const data = await resp.json();
+    const data = await readJson(resp);
     if (!resp.ok) throw new Error(data.error || '查询失败');
     let items = data.items;
     if (data.job_id) {
@@ -1186,7 +1297,7 @@ async function pollBalanceJob(jobId, metaId) {
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 800));
     const resp = await fetch('/api/imported-keys/balance-job/' + encodeURIComponent(jobId));
-    const data = await resp.json();
+    const data = await readJson(resp);
     if (!resp.ok) throw new Error(data.error || '查询任务失败');
     $(metaId).textContent = `查询中… ${data.done || 0}/${data.total || 0}`;
     if (data.status === 'done') return data.items || [];
@@ -1199,7 +1310,7 @@ async function deleteImportedKeys(kind, accountIds) {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({...basicConfig(), account_ids: accountIds})
   });
-  const data = await resp.json();
+  const data = await readJson(resp);
   if (!resp.ok) throw new Error(data.error || '删除失败');
   return data;
 }
@@ -1244,6 +1355,7 @@ Object.keys({ hf: 1, boh: 1 }).forEach((kind) => {
 $('load_groups').addEventListener('click', () => refreshGroups('status'));
 $('load_hf_groups').addEventListener('click', () => refreshGroups('hf_status'));
 $('load_boh_groups').addEventListener('click', () => refreshGroups('boh_status'));
+$('load_cql_groups').addEventListener('click', () => refreshGroups('cql_status'));
 $('refresh_accounts').addEventListener('click', loadAccounts);
 $('save_settings').addEventListener('click', async () => {
   try { await saveSettings(); $('save_status').textContent = '已保存到服务器本地 ' + new Date().toLocaleTimeString(); }
@@ -1254,8 +1366,8 @@ function scheduleSave() {
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => { saveSettings().catch(() => {}); }, 700);
 }
-['accounts', 'hf_api_key_text', 'boh_api_key_text'].forEach((id) => $(id).addEventListener('input', scheduleSave));
-['hf_base_url', 'hf_prefix', 'hf_model_mapping', 'boh_base_url', 'boh_prefix', 'boh_model_mapping'].forEach((id) => $(id).addEventListener('change', scheduleSave));
+['accounts', 'hf_api_key_text', 'boh_api_key_text', 'cql_api_key_text'].forEach((id) => $(id).addEventListener('input', scheduleSave));
+['hf_base_url', 'hf_prefix', 'hf_model_mapping', 'boh_base_url', 'boh_prefix', 'boh_model_mapping', 'cql_base_url', 'cql_prefix', 'cql_model_mapping'].forEach((id) => $(id).addEventListener('change', scheduleSave));
 $('auto_scan').addEventListener('change', updateScanSchedule);
 $('scan_interval').addEventListener('change', updateScanSchedule);
 $('scan401').addEventListener('click', async () => {
@@ -1266,7 +1378,7 @@ $('scan401').addEventListener('click', async () => {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({...gptConfig(), all_workspaces: $('all_workspaces').checked, skip_personal: $('skip_personal').checked, concurrency: 1})
     });
-    const data = await resp.json();
+    const data = await readJson(resp);
     if (!resp.ok) throw new Error(data.error || '扫描失败');
     $('scan_status').textContent = `401 扫描：发现 ${data['401_count'] || 0} 个，提交 ${data.count || 0} 个${data.missing && data.missing.length ? '，账号库缺少 ' + data.missing.length + ' 个' : ''}`;
     if (data.job_id) { jobId = data.job_id; poll(); }
@@ -1290,7 +1402,7 @@ $('relogin').addEventListener('click', async () => {
         concurrency: Number($('concurrency').value || 1),
       }),
     });
-    const data = await resp.json();
+    const data = await readJson(resp);
     if (!resp.ok) throw new Error(data.error || '提交失败');
     jobId = data.job_id;
     poll();
@@ -1386,6 +1498,7 @@ def _persist_settings(cfg: dict, payload: dict) -> None:
         "proxy", "concurrency", "model_mapping",
         "hf_base_url", "hf_prefix", "hf_model_mapping", "hf_group_id",
         "boh_base_url", "boh_prefix", "boh_model_mapping", "boh_group_id",
+        "cql_base_url", "cql_prefix", "cql_model_mapping", "cql_group_id",
         "api_key_base_url", "api_key_platform", "api_key_group_id", "api_key_prefix",
     )
     updates = {}
@@ -1410,6 +1523,7 @@ def _settings_view(cfg: dict) -> dict:
         # 兼容旧版：首次打开时把旧的 apikeys-draft.txt 迁移显示到 BOH 页签。
         boh_text = settings_store.load_api_key_draft(cfg)
     settings["boh_api_key_text"] = boh_text
+    settings["cql_api_key_text"] = settings_store.load_cql_draft(cfg)
     return settings
 
 
@@ -1676,7 +1790,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/settings":
-            draft_keys = ("accounts_text", "hf_api_key_text", "boh_api_key_text", "api_key_text")
+            draft_keys = ("accounts_text", "hf_api_key_text", "boh_api_key_text", "cql_api_key_text", "api_key_text")
             setting_payload = {key: value for key, value in payload.items() if key not in draft_keys}
             settings_store.save(self.server.cfg, setting_payload)  # type: ignore[attr-defined]
             if "accounts_text" in payload:
@@ -1685,6 +1799,8 @@ class Handler(BaseHTTPRequestHandler):
                 settings_store.save_hf_draft(self.server.cfg, payload.get("hf_api_key_text", ""))  # type: ignore[attr-defined]
             if "boh_api_key_text" in payload:
                 settings_store.save_boh_draft(self.server.cfg, payload.get("boh_api_key_text", ""))  # type: ignore[attr-defined]
+            if "cql_api_key_text" in payload:
+                settings_store.save_cql_draft(self.server.cfg, payload.get("cql_api_key_text", ""))  # type: ignore[attr-defined]
             if "api_key_text" in payload:
                 settings_store.save_api_key_draft(self.server.cfg, payload.get("api_key_text", ""))  # type: ignore[attr-defined]
             self._json(200, {"settings": _settings_view(self.server.cfg)})  # type: ignore[attr-defined]
@@ -1884,10 +2000,17 @@ class Handler(BaseHTTPRequestHandler):
                 }
                 remaining_text = core.remaining_api_key_text(payload.get("api_key_text") or "", failed_hashes)
                 kind = str(payload.get("api_key_kind") or "").strip().lower()
-                if kind not in ("hf", "boh"):
-                    kind = "hf" if "huggingface" in base_url.lower() else "boh"
+                if kind not in ("hf", "boh", "cql"):
+                    if "huggingface" in base_url.lower():
+                        kind = "hf"
+                    elif "cql.ca" in base_url.lower():
+                        kind = "cql"
+                    else:
+                        kind = "boh"
                 if kind == "hf":
                     settings_store.save_hf_draft(self.server.cfg, remaining_text)  # type: ignore[attr-defined]
+                elif kind == "cql":
+                    settings_store.save_cql_draft(self.server.cfg, remaining_text)  # type: ignore[attr-defined]
                 else:
                     settings_store.save_boh_draft(self.server.cfg, remaining_text)  # type: ignore[attr-defined]
                 self._json(200, {
