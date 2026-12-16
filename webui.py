@@ -1029,22 +1029,26 @@ function formatBohriumCredit(item) {
   if (photon !== undefined) parts.push(`光子 ${photon}`);
   return parts.length ? parts.join(' · ') : JSON.stringify(raw);
 }
+function formatHuggingFaceCredit(item) {
+  const raw = item.raw || {};
+  const currency = item.currency || raw.currency || 'USD';
+  const balance = item.balance ?? raw.balanceUsd ?? raw.balance_usd ?? raw.balance ?? raw.remaining ?? raw.amount;
+  if (balance !== undefined && balance !== null) {
+    return `${balance} ${currency}`;
+  }
+  const credits = raw.credits;
+  if (typeof credits === 'number') return String(credits);
+  if (credits && typeof credits === 'object') {
+    const amount = credits.amount ?? credits.balance ?? credits.remaining;
+    if (amount !== undefined) return `${amount}${credits.currency ? ' ' + credits.currency : ''}`;
+  }
+  return raw && Object.keys(raw).length ? JSON.stringify(raw) : '';
+}
 function formatCredit(item) {
   if (item.kind === 'boh') {
     return formatBohriumCredit(item);
   }
-  const raw = item.raw || {};
-  if (typeof raw === 'object' && raw !== null) {
-    const credits = raw.credits;
-    if (typeof credits === 'number') return String(credits);
-    if (credits && typeof credits === 'object') {
-      const amount = credits.amount ?? credits.balance ?? credits.remaining;
-      if (amount !== undefined) return `${amount}${credits.currency ? ' ' + credits.currency : ''}`;
-    }
-    const direct = raw.balance ?? raw.remaining ?? raw.amount;
-    if (direct !== undefined) return String(direct);
-  }
-  return JSON.stringify(raw);
+  return formatHuggingFaceCredit(item);
 }
 Object.keys(PROVIDERS).forEach((kind) => {
   const cfg = PROVIDERS[kind];
@@ -1136,8 +1140,11 @@ function renderImportedKeys(kind) {
   $(resultsId).innerHTML = `<table><thead><tr><th></th><th>ID</th><th>名称</th><th>Key</th><th>状态</th><th>余额</th><th>错误</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function formatImportedBalance(item) {
-  if (item.kind === 'boh' || item.balance !== undefined || item.photon !== undefined) {
+  if (item.kind === 'boh' || (item.kind !== 'hf' && (item.balance !== undefined || item.photon !== undefined))) {
     return formatBohriumCredit(item);
+  }
+  if (item.kind === 'hf') {
+    return formatHuggingFaceCredit(item);
   }
   return String(item.amount ?? '');
 }

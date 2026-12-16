@@ -1300,6 +1300,12 @@ def query_huggingface_credit(key: str, proxy: str = "", timeout: int = 20) -> di
 
     GET https://huggingface.co/api/settings/billing/credits
     Authorization: Bearer hf_xxx
+
+    实际响应示例（新版）：
+      {"balanceUsd": 9.408, "billingMode": "prepaid",
+       "balances": [{"name": "...", "type": "granted", "balanceUsd": 9.408,
+                     "expiresAt": "2027-01-09T13:00:00.000Z"}]}
+    为统一展示，把 balanceUsd 归一化到 result["balance"]，currency 记为 USD。
     """
     token = str(key or "").strip()
     result: dict[str, Any] = {"key": token, "ok": False, "error": "", "kind": "hf"}
@@ -1330,6 +1336,26 @@ def query_huggingface_credit(key: str, proxy: str = "", timeout: int = 20) -> di
         for field in ("credits", "credit", "balance", "amount", "total", "remaining", "currency"):
             if field in body:
                 result[field] = body[field]
+        # 新版 HF 接口用 camelCase 的 balanceUsd + balances 数组
+        if "balance" not in result:
+            for field in ("balanceUsd", "balance_usd"):
+                if field in body:
+                    result["balance"] = body[field]
+                    break
+        if "currency" not in result:
+            result["currency"] = "USD"
+        balances = body.get("balances")
+        if isinstance(balances, list):
+            result["balance_items"] = [
+                {
+                    "name": str(item.get("name") or ""),
+                    "type": str(item.get("type") or ""),
+                    "balanceUsd": item.get("balanceUsd"),
+                    "expiresAt": item.get("expiresAt"),
+                }
+                for item in balances
+                if isinstance(item, dict)
+            ]
         result["raw"] = body
     else:
         result["raw"] = body
@@ -1447,7 +1473,7 @@ def api_key_balance_amount(kind: str, item: dict[str, Any]) -> float | None:
         return (money or 0.0) + (photon or 0.0) * BOHRIUM_PHOTON_CNY
     raw = item.get("raw")
     if isinstance(raw, dict):
-        for field in ("balance", "remaining", "amount"):
+        for field in ("balanceUsd", "balance_usd", "balance", "remaining", "amount"):
             value = _to_float(raw.get(field))
             if value is not None:
                 return value
@@ -1459,6 +1485,20 @@ def api_key_balance_amount(kind: str, item: dict[str, Any]) -> float | None:
                 value = _to_float(credits.get(field))
                 if value is not None:
                     return value
+        balances = raw.get("balances")
+        if isinstance(balances, list) and balances:
+            # 新版 HF：balances 是各笔 grant 的列表，汇总它们的 balanceUsd
+            total = 0.0
+            found = False
+            for entry in balances:
+                if not isinstance(entry, dict):
+                    continue
+                value = _to_float(entry.get("balanceUsd", entry.get("balance")))
+                if value is not None:
+                    total += value
+                    found = True
+            if found:
+                return total
     for field in ("balance", "remaining", "amount"):
         value = _to_float(item.get(field))
         if value is not None:

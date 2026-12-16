@@ -101,6 +101,24 @@ assert not items[1]["ok"] and "401" in items[1]["error"], items[1]
 # 未指定 kind 时默认按 hf 处理（不访问网络，只验证 kind 字段）
 # 用无效 key 会请求 HF 公网，这里跳过网络请求，只验证分发逻辑。
 
+# 6) HF 新版响应格式：balanceUsd + balances 数组
+hf_payload = {
+    "ok": True, "kind": "hf", "currency": "USD",
+    "raw": {"balanceUsd": 9.408, "billingMode": "prepaid",
+            "balances": [{"name": "grant", "type": "granted", "balanceUsd": 9.408}]},
+}
+assert abs(g.api_key_balance_amount("hf", hf_payload) - 9.408) < 1e-9, g.api_key_balance_amount("hf", hf_payload)
+assert g.classify_balance("hf", hf_payload, 0.01) == ("usable", 9.408)
+# 旧字段格式仍兼容
+hf_old = {"ok": True, "kind": "hf", "raw": {"credits": {"amount": 2.5, "currency": "USD"}}}
+assert g.api_key_balance_amount("hf", hf_old) == 2.5
+# 只有 balances 数组也能汇总
+hf_only_list = {"ok": True, "kind": "hf", "raw": {"balances": [{"balanceUsd": 1.5}, {"balanceUsd": 0.5}]}}
+assert abs(g.api_key_balance_amount("hf", hf_only_list) - 2.0) < 1e-9
+# 余额为 0 -> empty
+hf_zero = {"ok": True, "kind": "hf", "raw": {"balanceUsd": 0}}
+assert g.classify_balance("hf", hf_zero, 0.01) == ("empty", 0.0)
+
 print("BALANCE OK", items[0]["balance"], items[0]["currency"], items[0]["photon"])
 server.shutdown()
 srv.shutdown()
