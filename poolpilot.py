@@ -1454,7 +1454,7 @@ DEFAULT_MIN_BALANCE = 0.01
 
 
 def provider_of_base_url(base_url: str) -> str:
-    """根据 base_url 判断属于哪个供应商：boh / hf / cql / freepi / ''。"""
+    """根据 base_url 判断属于哪个供应商：boh / hf / cql / freepi / orcarouter / ''。"""
     raw = str(base_url or "").strip()
     parsed = urlparse(raw)
     host = (parsed.hostname or "").lower()
@@ -1467,6 +1467,8 @@ def provider_of_base_url(base_url: str) -> str:
         return "cql"
     if "freepi.ai" in host:
         return "freepi"
+    if host == "api.orcarouter.ai" or host.endswith(".orcarouter.ai") or "orcarouter.ai" in host:
+        return "orcarouter"
     return ""
 
 
@@ -1757,7 +1759,7 @@ def query_imported_key_balance(
         entry.update({"ok": False, "status": "no_key", "error": "本地没有该账号的明文 key"})
         return entry
     kind = item.get("base_url_provider") or ""
-    if kind in ("cql", "freepi"):
+    if kind in ("cql", "freepi", "orcarouter"):
         entry.update({"ok": False, "status": "no_balance", "error": "该供应商没有公开的余额查询接口"})
         return entry
     if kind not in ("hf", "boh"):

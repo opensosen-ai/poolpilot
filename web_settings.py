@@ -179,6 +179,18 @@ def save_freepi_draft(cfg: dict[str, Any], text: str) -> None:
     _write_private(freepi_api_key_draft_path(cfg), str(text or ""))
 
 
+def orcarouter_api_key_draft_path(cfg: dict[str, Any]) -> Path:
+    return settings_path(cfg).parent / "orcarouter-apikeys-draft.txt"
+
+
+def load_orcarouter_draft(cfg: dict[str, Any]) -> str:
+    return _load_text(orcarouter_api_key_draft_path(cfg))
+
+
+def save_orcarouter_draft(cfg: dict[str, Any], text: str) -> None:
+    _write_private(orcarouter_api_key_draft_path(cfg), str(text or ""))
+
+
 def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:
     raw_group_ids = cfg.get("group_ids")
     if not isinstance(raw_group_ids, list):
@@ -220,4 +232,8 @@ def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:
         "freepi_group_id": cfg.get("freepi_group_id", ""),
         # freepi 页签的 Responses 模式：auto（自适应）/ force_responses / force_chat_completions
         "freepi_responses_mode": cfg.get("freepi_responses_mode"),
+        "orcarouter_base_url": cfg.get("orcarouter_base_url"),
+        "orcarouter_prefix": cfg.get("orcarouter_prefix"),
+        "orcarouter_model_mapping": cfg.get("orcarouter_model_mapping"),
+        "orcarouter_group_id": cfg.get("orcarouter_group_id", ""),
     }

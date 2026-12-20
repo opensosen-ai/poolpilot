@@ -132,9 +132,9 @@ gpt-5.5-codex=gpt-5.1-codex
 
 ### 7. API Key 账号导入
 
-控制台左侧是页签导航，共六个页签：**基础设置**（sub2api 地址与管理员凭据，下面五个页签共用）、**GPT 账号登录**（邮箱/密码/2FA）、**HF 密钥导入**（HuggingFace Router）、**BOH 密钥导入**（Bohrium Model Gateway）、**CQL 密钥导入**（Canada Quant Labs API，`https://api.cql.ca/v1`）和 **Freepi 密钥导入**（Freepi Inference API，`https://inference.freepi.ai/v1`）。每个页签只显示自己的内容。
+控制台左侧是页签导航，共七个页签：**基础设置**（sub2api 地址与管理员凭据，下面六个页签共用）、**GPT 账号登录**（邮箱/密码/2FA）、**HF 密钥导入**（HuggingFace Router）、**BOH 密钥导入**（Bohrium Model Gateway）、**CQL 密钥导入**（Canada Quant Labs API，`https://api.cql.ca/v1`）、**Freepi 密钥导入**（Freepi Inference API，`https://inference.freepi.ai/v1`）和 **OrcaRouter 密钥导入**（OrcaRouter，`https://api.orcarouter.ai/v1`）。每个页签只显示自己的内容。
 
-「HF / BOH / CQL / Freepi 密钥导入」页签用于把一行一个的上游 API Key 导入成 sub2api 的 `apikey` 账号：
+「HF / BOH / CQL / Freepi / OrcaRouter 密钥导入」页签用于把一行一个的上游 API Key 导入成 sub2api 的 `apikey` 账号：
 
 - **每行一个 key**，所有 key 共用一个 `base_url`
 - **供应商预设**：点「HuggingFace」或「Bohrium」一键填好 base_url、平台、前缀和模型映射，可再手动微调
@@ -197,6 +197,16 @@ deepseek-v4.1-flash-1017=deepseek-v4.1-flash
 
 Freepi Inference API 目前上游只提供 `deepseek-v4.1-flash` 这一个模型（`GET /v1/models` 也只返回它），所以三个请求名都映射到 `deepseek-v4.1-flash`。Freepi 原生支持 OpenAI Chat Completions（`/v1/chat/completions`）、OpenAI Responses（`/v1/responses`）和 Anthropic Messages（`/v1/messages`），因此 Freepi 预设的 `extra.openai_responses_mode` 默认是 **`auto`（自适应）**，由 sub2api 自动探测上游是否支持 Responses；需要强制协议时可在页签下拉框里改。Freepi 没有公开的余额查询接口，所以该页签没有余额按钮。
 
+**OrcaRouter 预设**（base_url 为 `https://api.orcarouter.ai/v1`，账号前缀 `orcarouter`，平台 openai）：
+
+```text
+deepseek-v4.1-flash-1214=deepseek/deepseek-v4.1-flash-1214-free
+deepseek-v4.1-flash=deepseek/deepseek-v4.1-flash-1214-free
+deepseek-v4.1-flash-1017=deepseek/deepseek-v4.1-flash-1214-free
+```
+
+OrcaRouter 的模型 ID 带供应商前缀（如 `deepseek/deepseek-v4.1-flash-1214-free`），三个请求名都映射到免费模型 `deepseek/deepseek-v4.1-flash-1214-free`。该免费模型在 `GET /v1/models` 中只声明 `chat_completions` 端点（`supported_endpoint_types: ["openai"]`），因此 OrcaRouter 账号保持默认的 `extra.openai_responses_mode=force_chat_completions`，强制走 `/v1/chat/completions`。OrcaRouter 没有公开的余额查询接口，所以该页签没有余额按钮。
+
 > ⚠️ 注意：sub2api 的 `model_mapping` 非空时是**白名单**语义——只有映射里列出的模型才会被调度到这个账号。HuggingFace 预设只列了 5 个常用模型，想用其他模型时往「模型映射」里补一条 `模型名=模型名` 即可。
 
 ---
@@ -209,7 +219,7 @@ Freepi Inference API 目前上游只提供 `deepseek-v4.1-flash` 这一个模型
 | `data/accounts-draft.txt` | 账号输入框的服务器本地草稿，权限 600 |
 | `data/accounts-vault.json` | 本地账号库，含邮箱、密码、2FA 密钥 |
 | `data/apikey-keys.json` | 本地 API Key 私密库（明文 key + 账号 ID 映射，供余额查询/去重） |
-| `data/hf-apikeys-draft.txt` / `boh-apikeys-draft.txt` / `cql-apikeys-draft.txt` / `freepi-apikeys-draft.txt` | 各页签 API Key 输入框草稿 |
+| `data/hf-apikeys-draft.txt` / `boh-apikeys-draft.txt` / `cql-apikeys-draft.txt` / `freepi-apikeys-draft.txt` / `orcarouter-apikeys-draft.txt` | 各页签 API Key 输入框草稿 |
 | `config.json` | 容器首次启动使用的初始配置（可被 Web 设置覆盖） |
 
 所有文件权限应为 `600`。`data/` 需要挂载到持久卷，容器重启后配置不会丢失。

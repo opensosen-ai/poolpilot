@@ -81,4 +81,6 @@ assert g.provider_of_base_url("https://api.cql.ca/v1") == "cql"
 assert g.provider_of_base_url("https://api.cql.ca") == "cql"
 assert g.provider_of_base_url("https://open.bohrium.com/openapi/model-gateway/v1") == "boh"
 assert g.provider_of_base_url("https://router.huggingface.co/v1") == "hf"
+assert g.provider_of_base_url("https://api.orcarouter.ai/v1") == "orcarouter"
+assert g.provider_of_base_url("https://inference.freepi.ai/v1") == "freepi"
 print("CQL PROVIDER OK")
