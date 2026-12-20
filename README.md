@@ -132,9 +132,9 @@ gpt-5.5-codex=gpt-5.1-codex
 
 ### 7. API Key 账号导入
 
-控制台左侧是页签导航，共五个页签：**基础设置**（sub2api 地址与管理员凭据，下面四个页签共用）、**GPT 账号登录**（邮箱/密码/2FA）、**HF 密钥导入**（HuggingFace Router）、**BOH 密钥导入**（Bohrium Model Gateway）和 **CQL 密钥导入**（Canada Quant Labs API，`https://api.cql.ca/v1`）。每个页签只显示自己的内容。
+控制台左侧是页签导航，共六个页签：**基础设置**（sub2api 地址与管理员凭据，下面五个页签共用）、**GPT 账号登录**（邮箱/密码/2FA）、**HF 密钥导入**（HuggingFace Router）、**BOH 密钥导入**（Bohrium Model Gateway）、**CQL 密钥导入**（Canada Quant Labs API，`https://api.cql.ca/v1`）和 **Freepi 密钥导入**（Freepi Inference API，`https://inference.freepi.ai/v1`）。每个页签只显示自己的内容。
 
-「HF / BOH / CQL 密钥导入」页签用于把一行一个的上游 API Key 导入成 sub2api 的 `apikey` 账号：
+「HF / BOH / CQL / Freepi 密钥导入」页签用于把一行一个的上游 API Key 导入成 sub2api 的 `apikey` 账号：
 
 - **每行一个 key**，所有 key 共用一个 `base_url`
 - **供应商预设**：点「HuggingFace」或「Bohrium」一键填好 base_url、平台、前缀和模型映射，可再手动微调
@@ -142,7 +142,7 @@ gpt-5.5-codex=gpt-5.1-codex
 - **余额查询**：HF 页签调 `GET https://huggingface.co/api/settings/billing/credits`；BOH 页签调 `GET {base_url}/billing/balance`（默认 `https://open.bohrium.com/openapi/model-gateway/v1/billing/balance`，`Authorization: Bearer <api_key>`，返回 `balance` / `balance_cny` / `currency` / `photon` / `user_id`）
 - **已入库 Key 余额 & 一键清理**：HF / BOH 页签都有「已入库 Key 余额」卡片，列出 sub2api 里所有 apikey 账号及其余额，勾选或点「一键删除无余额 / 不足的 Key」删除余额为 0 或低于可再调用一次的 key；余额查询按页签对应供应商过滤、16 并发后台执行并显示进度（账号多时不会超时），删除走 sub2api 的 `/accounts/batch-delete` 批量接口（不可用时回退逐条删除）
 - **本地 API Key 私密库**：`data/apikey-keys.json`（权限 600）保存导入过的明文 key（sub2api 列表接口会脱敏 `api_key`，只有它能让旧 key 被查询余额/去重）。首次查询已入库余额时，会自动调 sub2api 的导出接口 `GET /api/v1/admin/accounts/data?type=apikey` 把旧账号的明文 key 同步进来；列表接口和导出接口都按 `sort_by=id` 排序后逐位配对，一把 key 可对应多个账号（`account_ids` 数组），不会把同名组里的不同 key 错配。若 sub2api 开了 step-up 二次验证导致导出被拒，需要手动重新导入一次 key
-- **创建账号时强制 `openai_responses_mode=force_chat_completions`**：写入账号 `extra`，让 sub2api 走 `/v1/chat/completions`
+- **创建账号时写入 `extra.openai_responses_mode`**：其他预设默认 `force_chat_completions`（强制走 `/v1/chat/completions`）；**Freepi 预设默认 `auto`（自适应）**——跟随 sub2api 对上游 `/v1/responses` 的自动探测结果，支持则走 Responses，不支持则回退 Chat Completions。Freepi 页签的下拉框还可以显式选择 `force_chat_completions` / `force_responses`；命令行用 `--api-key-responses-mode auto|force_responses|force_chat_completions`
 - 每个 key 生成一个账号，凭据写入 `credentials.base_url` + `credentials.api_key`
 - 账号名称按 `前缀-序号` 生成（如 `relay-1`、`relay-2`）；前缀留空时取 `base_url` 的主机名
 - 平台可选 `openai` / `anthropic` / `gemini` / `grok`
@@ -187,6 +187,16 @@ deepseek-v4.1-flash=DeepSeek-V4.1-Flash-1214
 
 即请求 `deepseek-v4.1-flash-1214` 或 `deepseek-v4.1-flash` 都会映射到 CQL 上游模型 ID `DeepSeek-V4.1-Flash-1214`。CQL 账号导入时同样会写入 `extra.openai_responses_mode=force_chat_completions`，强制走 `/v1/chat/completions`。
 
+**Freepi 预设**（base_url 为 `https://inference.freepi.ai/v1`，账号前缀 `freepi`，平台 openai）：
+
+```text
+deepseek-v4.1-flash-1214=deepseek-v4.1-flash
+deepseek-v4.1-flash=deepseek-v4.1-flash
+deepseek-v4.1-flash-1017=deepseek-v4.1-flash
+```
+
+Freepi Inference API 目前上游只提供 `deepseek-v4.1-flash` 这一个模型（`GET /v1/models` 也只返回它），所以三个请求名都映射到 `deepseek-v4.1-flash`。Freepi 原生支持 OpenAI Chat Completions（`/v1/chat/completions`）、OpenAI Responses（`/v1/responses`）和 Anthropic Messages（`/v1/messages`），因此 Freepi 预设的 `extra.openai_responses_mode` 默认是 **`auto`（自适应）**，由 sub2api 自动探测上游是否支持 Responses；需要强制协议时可在页签下拉框里改。Freepi 没有公开的余额查询接口，所以该页签没有余额按钮。
+
 > ⚠️ 注意：sub2api 的 `model_mapping` 非空时是**白名单**语义——只有映射里列出的模型才会被调度到这个账号。HuggingFace 预设只列了 5 个常用模型，想用其他模型时往「模型映射」里补一条 `模型名=模型名` 即可。
 
 ---
@@ -199,7 +209,7 @@ deepseek-v4.1-flash=DeepSeek-V4.1-Flash-1214
 | `data/accounts-draft.txt` | 账号输入框的服务器本地草稿，权限 600 |
 | `data/accounts-vault.json` | 本地账号库，含邮箱、密码、2FA 密钥 |
 | `data/apikey-keys.json` | 本地 API Key 私密库（明文 key + 账号 ID 映射，供余额查询/去重） |
-| `data/hf-apikeys-draft.txt` / `boh-apikeys-draft.txt` / `cql-apikeys-draft.txt` | 各页签 API Key 输入框草稿 |
+| `data/hf-apikeys-draft.txt` / `boh-apikeys-draft.txt` / `cql-apikeys-draft.txt` / `freepi-apikeys-draft.txt` | 各页签 API Key 输入框草稿 |
 | `config.json` | 容器首次启动使用的初始配置（可被 Web 设置覆盖） |
 
 所有文件权限应为 `600`。`data/` 需要挂载到持久卷，容器重启后配置不会丢失。

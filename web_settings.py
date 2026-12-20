@@ -167,6 +167,18 @@ def save_cql_draft(cfg: dict[str, Any], text: str) -> None:
     _write_private(cql_api_key_draft_path(cfg), str(text or ""))
 
 
+def freepi_api_key_draft_path(cfg: dict[str, Any]) -> Path:
+    return settings_path(cfg).parent / "freepi-apikeys-draft.txt"
+
+
+def load_freepi_draft(cfg: dict[str, Any]) -> str:
+    return _load_text(freepi_api_key_draft_path(cfg))
+
+
+def save_freepi_draft(cfg: dict[str, Any], text: str) -> None:
+    _write_private(freepi_api_key_draft_path(cfg), str(text or ""))
+
+
 def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:
     raw_group_ids = cfg.get("group_ids")
     if not isinstance(raw_group_ids, list):
@@ -202,4 +214,10 @@ def safe_view(cfg: dict[str, Any]) -> dict[str, Any]:
         "cql_prefix": cfg.get("cql_prefix"),
         "cql_model_mapping": cfg.get("cql_model_mapping"),
         "cql_group_id": cfg.get("cql_group_id", ""),
+        "freepi_base_url": cfg.get("freepi_base_url"),
+        "freepi_prefix": cfg.get("freepi_prefix"),
+        "freepi_model_mapping": cfg.get("freepi_model_mapping"),
+        "freepi_group_id": cfg.get("freepi_group_id", ""),
+        # freepi 页签的 Responses 模式：auto（自适应）/ force_responses / force_chat_completions
+        "freepi_responses_mode": cfg.get("freepi_responses_mode"),
     }

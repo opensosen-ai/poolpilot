@@ -144,13 +144,13 @@ INDEX_HTML = r"""<!doctype html>
   /* ---------- form ---------- */
   label { display:block; font-size:12px; color:var(--muted); margin:14px 0 6px; font-weight:500; }
   label:first-child { margin-top:0; }
-  input, textarea {
+  input, textarea, select {
     width:100%; background:var(--field); color:var(--text);
     border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:inherit; font-size:13.5px;
     transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
   }
-  input:hover, textarea:hover { border-color:var(--faint); }
-  input:focus, textarea:focus { outline:0; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); background:var(--field-hover); }
+  input:hover, textarea:hover, select:hover { border-color:var(--faint); }
+  input:focus, textarea:focus, select:focus { outline:0; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); background:var(--field-hover); }
   input::placeholder, textarea::placeholder { color:var(--faint); }
   textarea { min-height:180px; resize:vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size:13px; line-height:1.6; }
   textarea.tall { min-height: clamp(260px, 46vh, 520px); }
@@ -302,6 +302,10 @@ INDEX_HTML = r"""<!doctype html>
       <button class="nav-item" data-tab="cql" type="button" role="tab" aria-selected="false">
         <span class="nav-ico">CQL</span>
         <span class="nav-text">CQL 密钥导入</span>
+      </button>
+      <button class="nav-item" data-tab="freepi" type="button" role="tab" aria-selected="false">
+        <span class="nav-ico">FP</span>
+        <span class="nav-text">Freepi 密钥导入</span>
       </button>
     </nav>
     <div class="sidebar-foot">
@@ -610,6 +614,70 @@ INDEX_HTML = r"""<!doctype html>
         </div>
       </section>
 
+      <!-- ============ Freepi 密钥导入 ============ -->
+      <section id="panel-freepi" class="panel" hidden>
+        <header class="page-head">
+          <h2>Freepi 密钥导入</h2>
+          <p>导入 Freepi Inference API（inference.freepi.ai）的 API Key，一行一个 key，共用一个 base_url。</p>
+        </header>
+        <div class="grid">
+          <div class="card">
+            <div class="card-title">Freepi API Key <span class="count">每行一个 key</span></div>
+            <textarea id="freepi_api_key_text" class="tall" spellcheck="false" autocomplete="off" placeholder="fp_xxxxxxxx&#10;fp_yyyyyyyy"></textarea>
+            <div class="hint">一行一个 API Key，会为每个 key 生成一个 sub2api <code>apikey</code> 账号，凭据写入 <code>base_url</code> + <code>api_key</code>。空行与 <code>#</code> 开头的行会被忽略；导入成功后该行会自动从输入框移除，失败的行保留。已存在的 key（按 base_url + key 指纹匹配）只更新原账号，不会重复创建。</div>
+          </div>
+          <div class="card">
+            <div class="section-label">账号设置</div>
+            <label for="freepi_base_url">base_url（所有 key 共用）</label>
+            <input id="freepi_base_url" placeholder="https://inference.freepi.ai/v1" autocomplete="off">
+            <div class="row">
+              <div><label for="freepi_prefix">账号名称前缀</label><input id="freepi_prefix" placeholder="freepi"></div>
+              <div><label>平台</label><div class="readonly-pill">openai</div></div>
+            </div>
+            <div class="hint">名称生成规则：<code>前缀-序号</code>，如 <code>freepi-1</code>、<code>freepi-2</code>。</div>
+            <label for="freepi_model_mapping">模型映射（每行一条：请求模型=上游模型）</label>
+            <textarea id="freepi_model_mapping" class="short" spellcheck="false" autocomplete="off"></textarea>
+            <div class="hint">把请求模型名映射到 Freepi 的模型 <code>deepseek-v4.1-flash</code>（上游只提供 <code>deepseek-v4.1-flash</code>）。清空则放行全部模型。</div>
+            <label for="freepi_responses_mode">Responses API 支持（sub2api extra.openai_responses_mode）</label>
+            <select id="freepi_responses_mode">
+              <option value="auto">自适应（auto，跟随自动探测）</option>
+              <option value="force_chat_completions">强制 Chat Completions</option>
+              <option value="force_responses">强制 Responses</option>
+            </select>
+            <div class="hint">自适应：由 sub2api 自动探测上游 <code>/v1/responses</code>，支持则走 Responses，否则回落 <code>/v1/chat/completions</code>；Freepi 原生支持 Chat Completions、Responses 和 Anthropic Messages 三种协议。</div>
+            <div class="section-label" style="margin-top:18px">导入目标</div>
+            <label>导入分组</label>
+            <div class="dd-wrap">
+              <div class="dd">
+                <button id="freepi_group_trigger" type="button" class="dd-trigger" aria-expanded="false"><span class="dd-label placeholder">默认分组</span><span class="dd-caret"></span></button>
+                <div id="freepi_group_panel" class="dd-panel" hidden>
+                  <input id="freepi_group_search" class="dd-search" placeholder="筛选分组…" autocomplete="off">
+                  <div id="freepi_group_options" class="dd-options"></div>
+                </div>
+              </div>
+              <button id="load_freepi_groups" type="button" class="btn ghost btn-sm">获取分组</button>
+            </div>
+            <div class="multi-hint">留空则沿用「GPT 账号登录」里的导入分组 / 站点默认分组。</div>
+            <button id="freepi_import" class="btn">导入 Freepi 密钥</button>
+            <div class="btn-row">
+              <button id="freepi_fetch_models" type="button" class="btn ghost">获取支持模型</button>
+            </div>
+          </div>
+        </div>
+        <div class="card" id="freepi_models_card" hidden>
+          <div class="key-out">
+            <div class="card-title">支持的模型 <span class="count" id="freepi_models_meta"></span></div>
+            <button id="freepi_copy_models" type="button" class="btn ghost btn-sm">复制模型 ID</button>
+          </div>
+          <div id="freepi_models_results" class="scroll-y table-wrap"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">导入结果 <span class="count" id="freepi_status">等待任务…</span></div>
+          <div class="summary" id="freepi_summary"></div>
+          <div id="freepi_results" class="table-wrap"><div class="empty">尚未导入 Freepi 密钥</div></div>
+        </div>
+      </section>
+
     </div>
   </main>
 </div>
@@ -664,6 +732,16 @@ const CQL_DEFAULTS = {
     'deepseek-v4.1-flash=DeepSeek-V4.1-Flash-1214',
   ].join('\n'),
 };
+const FREEPI_DEFAULTS = {
+  base_url: 'https://inference.freepi.ai/v1',
+  prefix: 'freepi',
+  model_mapping: [
+    'deepseek-v4.1-flash-1214=deepseek-v4.1-flash',
+    'deepseek-v4.1-flash=deepseek-v4.1-flash',
+    'deepseek-v4.1-flash-1017=deepseek-v4.1-flash',
+  ].join('\n'),
+  responses_mode: 'auto',
+};
 
 /* ---------- 主题 ---------- */
 function applyTheme(theme) {
@@ -679,7 +757,7 @@ $('theme_toggle').addEventListener('click', () => {
 applyTheme((() => { try { return localStorage.getItem('poolpilot-theme') || 'dark'; } catch (err) { return 'dark'; } })());
 
 /* ---------- 左侧页签切换 ---------- */
-const TAB_NAMES = ['basic', 'gpt', 'hf', 'boh', 'cql'];
+const TAB_NAMES = ['basic', 'gpt', 'hf', 'boh', 'cql', 'freepi'];
 function switchTab(name) {
   if (!TAB_NAMES.includes(name)) name = 'basic';
   document.querySelectorAll('.nav-item').forEach((item) => {
@@ -705,8 +783,9 @@ const DROPDOWNS = {
   hf: { trigger: 'hf_group_trigger', panel: 'hf_group_panel', options: 'hf_group_options', search: 'hf_group_search', cls: 'hf-group-checkbox', max: 1, empty: '默认分组' },
   boh: { trigger: 'boh_group_trigger', panel: 'boh_group_panel', options: 'boh_group_options', search: 'boh_group_search', cls: 'boh-group-checkbox', max: 1, empty: '默认分组' },
   cql: { trigger: 'cql_group_trigger', panel: 'cql_group_panel', options: 'cql_group_options', search: 'cql_group_search', cls: 'cql-group-checkbox', max: 1, empty: '默认分组' },
+  freepi: { trigger: 'freepi_group_trigger', panel: 'freepi_group_panel', options: 'freepi_group_options', search: 'freepi_group_search', cls: 'freepi-group-checkbox', max: 1, empty: '默认分组' },
 };
-const selectedGroups = { gpt: [], hf: [], boh: [], cql: [] };
+const selectedGroups = { gpt: [], hf: [], boh: [], cql: [], freepi: [] };
 
 function updateGroupTrigger(kind) {
   const cfg = DROPDOWNS[kind];
@@ -811,8 +890,9 @@ function providerConfig(kind) {
     hf: { text: 'hf_api_key_text', base: 'hf_base_url', prefix: 'hf_prefix', mapping: 'hf_model_mapping' },
     boh: { text: 'boh_api_key_text', base: 'boh_base_url', prefix: 'boh_prefix', mapping: 'boh_model_mapping' },
     cql: { text: 'cql_api_key_text', base: 'cql_base_url', prefix: 'cql_prefix', mapping: 'cql_model_mapping' },
+    freepi: { text: 'freepi_api_key_text', base: 'freepi_base_url', prefix: 'freepi_prefix', mapping: 'freepi_model_mapping', mode: 'freepi_responses_mode' },
   }[kind];
-  return {
+  const payload = {
     ...basicConfig(),
     api_key_kind: kind,
     api_key_text: $(ids.text).value,
@@ -822,11 +902,15 @@ function providerConfig(kind) {
     api_key_model_mapping: $(ids.mapping).value,
     api_key_group_id: (selectedGroups[kind] || [])[0] || '',
   };
+  const modeEl = ids.mode ? $(ids.mode) : null;
+  if (modeEl) payload.api_key_responses_mode = modeEl.value;
+  return payload;
 }
 function fullSettingsPayload() {
   const hf = providerConfig('hf');
   const boh = providerConfig('boh');
   const cql = providerConfig('cql');
+  const freepi = providerConfig('freepi');
   return {
     ...gptConfig(),
     accounts_text: $('accounts').value,
@@ -845,6 +929,12 @@ function fullSettingsPayload() {
     cql_prefix: cql.api_key_prefix,
     cql_model_mapping: cql.api_key_model_mapping,
     cql_group_id: cql.api_key_group_id,
+    freepi_api_key_text: freepi.api_key_text,
+    freepi_base_url: freepi.api_key_base_url,
+    freepi_prefix: freepi.api_key_prefix,
+    freepi_model_mapping: freepi.api_key_model_mapping,
+    freepi_group_id: freepi.api_key_group_id,
+    freepi_responses_mode: freepi.api_key_responses_mode,
   };
 }
 async function saveSettings() {
@@ -879,6 +969,7 @@ async function loadSettings() {
     if (s.hf_group_id) selectedGroups.hf = [String(s.hf_group_id)];
     if (s.boh_group_id) selectedGroups.boh = [String(s.boh_group_id)];
     if (s.cql_group_id) selectedGroups.cql = [String(s.cql_group_id)];
+    if (s.freepi_group_id) selectedGroups.freepi = [String(s.freepi_group_id)];
     $('hf_base_url').value = s.hf_base_url || HF_DEFAULTS.base_url;
     $('hf_prefix').value = s.hf_prefix || HF_DEFAULTS.prefix;
     $('hf_model_mapping').value = (s.hf_model_mapping === null || s.hf_model_mapping === undefined) ? HF_DEFAULTS.model_mapping : s.hf_model_mapping;
@@ -891,6 +982,11 @@ async function loadSettings() {
     $('cql_prefix').value = s.cql_prefix || CQL_DEFAULTS.prefix;
     $('cql_model_mapping').value = (s.cql_model_mapping === null || s.cql_model_mapping === undefined) ? CQL_DEFAULTS.model_mapping : s.cql_model_mapping;
     $('cql_api_key_text').value = s.cql_api_key_text || '';
+    $('freepi_base_url').value = s.freepi_base_url || FREEPI_DEFAULTS.base_url;
+    $('freepi_prefix').value = s.freepi_prefix || FREEPI_DEFAULTS.prefix;
+    $('freepi_model_mapping').value = (s.freepi_model_mapping === null || s.freepi_model_mapping === undefined) ? FREEPI_DEFAULTS.model_mapping : s.freepi_model_mapping;
+    $('freepi_responses_mode').value = s.freepi_responses_mode || FREEPI_DEFAULTS.responses_mode;
+    $('freepi_api_key_text').value = s.freepi_api_key_text || '';
     updateSiteChip();
   } catch (err) {}
 }
@@ -915,7 +1011,7 @@ async function refreshGroups(errorTargetId) {
         selectedGroups.gpt = wanted.slice(0, 2);
       }
     }
-    ['gpt', 'hf', 'boh', 'cql'].forEach(renderGroupDropdown);
+    ['gpt', 'hf', 'boh', 'cql', 'freepi'].forEach(renderGroupDropdown);
     if (errorTargetId) $(errorTargetId).textContent = '分组已更新（' + groupChoices.length + ' 个）';
   } catch (err) {
     if (errorTargetId) $(errorTargetId).textContent = '获取分组失败: ' + err.message;
@@ -1034,8 +1130,14 @@ const PROVIDERS = {
     status: 'cql_status', summary: 'cql_summary', results: 'cql_results',
     modelsCard: 'cql_models_card', modelsMeta: 'cql_models_meta', modelsResults: 'cql_models_results', copyBtn: 'cql_copy_models',
   },
+  freepi: {
+    text: 'freepi_api_key_text', base: 'freepi_base_url', prefix: 'freepi_prefix', mapping: 'freepi_model_mapping',
+    importBtn: 'freepi_import', fetchBtn: 'freepi_fetch_models',
+    status: 'freepi_status', summary: 'freepi_summary', results: 'freepi_results',
+    modelsCard: 'freepi_models_card', modelsMeta: 'freepi_models_meta', modelsResults: 'freepi_models_results', copyBtn: 'freepi_copy_models',
+  },
 };
-const lastModels = { hf: [], boh: [], cql: [] };
+const lastModels = { hf: [], boh: [], cql: [], freepi: [] };
 
 function renderProviderResults(kind, data) {
   const cfg = PROVIDERS[kind];
@@ -1209,6 +1311,7 @@ function importedStatusText(item) {
     case 'empty': return '无余额';
     case 'error': return '查询失败';
     case 'no_key': return '缺少明文 Key';
+    case 'no_balance': return '无余额接口';
     case 'unknown_provider': return '未知供应商';
     default: return item.status || '';
   }
@@ -1219,7 +1322,7 @@ function importedStatusClass(item) {
   return 'skip';
 }
 function isLowOrEmpty(item) {
-  return item.ok === false && item.status === 'no_key'
+  return item.ok === false && (item.status === 'no_key' || item.status === 'no_balance' || item.status === 'unknown_provider')
     ? false
     : (item.status === 'low' || item.status === 'empty');
 }
@@ -1356,6 +1459,7 @@ $('load_groups').addEventListener('click', () => refreshGroups('status'));
 $('load_hf_groups').addEventListener('click', () => refreshGroups('hf_status'));
 $('load_boh_groups').addEventListener('click', () => refreshGroups('boh_status'));
 $('load_cql_groups').addEventListener('click', () => refreshGroups('cql_status'));
+$('load_freepi_groups').addEventListener('click', () => refreshGroups('freepi_status'));
 $('refresh_accounts').addEventListener('click', loadAccounts);
 $('save_settings').addEventListener('click', async () => {
   try { await saveSettings(); $('save_status').textContent = '已保存到服务器本地 ' + new Date().toLocaleTimeString(); }
@@ -1366,8 +1470,8 @@ function scheduleSave() {
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => { saveSettings().catch(() => {}); }, 700);
 }
-['accounts', 'hf_api_key_text', 'boh_api_key_text', 'cql_api_key_text'].forEach((id) => $(id).addEventListener('input', scheduleSave));
-['hf_base_url', 'hf_prefix', 'hf_model_mapping', 'boh_base_url', 'boh_prefix', 'boh_model_mapping', 'cql_base_url', 'cql_prefix', 'cql_model_mapping'].forEach((id) => $(id).addEventListener('change', scheduleSave));
+['accounts', 'hf_api_key_text', 'boh_api_key_text', 'cql_api_key_text', 'freepi_api_key_text'].forEach((id) => $(id).addEventListener('input', scheduleSave));
+['hf_base_url', 'hf_prefix', 'hf_model_mapping', 'boh_base_url', 'boh_prefix', 'boh_model_mapping', 'cql_base_url', 'cql_prefix', 'cql_model_mapping', 'freepi_base_url', 'freepi_prefix', 'freepi_model_mapping', 'freepi_responses_mode'].forEach((id) => $(id).addEventListener('change', scheduleSave));
 $('auto_scan').addEventListener('change', updateScanSchedule);
 $('scan_interval').addEventListener('change', updateScanSchedule);
 $('scan401').addEventListener('click', async () => {
@@ -1499,6 +1603,8 @@ def _persist_settings(cfg: dict, payload: dict) -> None:
         "hf_base_url", "hf_prefix", "hf_model_mapping", "hf_group_id",
         "boh_base_url", "boh_prefix", "boh_model_mapping", "boh_group_id",
         "cql_base_url", "cql_prefix", "cql_model_mapping", "cql_group_id",
+        "freepi_base_url", "freepi_prefix", "freepi_model_mapping", "freepi_group_id",
+        "freepi_responses_mode",
         "api_key_base_url", "api_key_platform", "api_key_group_id", "api_key_prefix",
     )
     updates = {}
@@ -1524,6 +1630,7 @@ def _settings_view(cfg: dict) -> dict:
         boh_text = settings_store.load_api_key_draft(cfg)
     settings["boh_api_key_text"] = boh_text
     settings["cql_api_key_text"] = settings_store.load_cql_draft(cfg)
+    settings["freepi_api_key_text"] = settings_store.load_freepi_draft(cfg)
     return settings
 
 
@@ -1790,7 +1897,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/settings":
-            draft_keys = ("accounts_text", "hf_api_key_text", "boh_api_key_text", "cql_api_key_text", "api_key_text")
+            draft_keys = ("accounts_text", "hf_api_key_text", "boh_api_key_text", "cql_api_key_text", "freepi_api_key_text", "api_key_text")
             setting_payload = {key: value for key, value in payload.items() if key not in draft_keys}
             settings_store.save(self.server.cfg, setting_payload)  # type: ignore[attr-defined]
             if "accounts_text" in payload:
@@ -1801,6 +1908,8 @@ class Handler(BaseHTTPRequestHandler):
                 settings_store.save_boh_draft(self.server.cfg, payload.get("boh_api_key_text", ""))  # type: ignore[attr-defined]
             if "cql_api_key_text" in payload:
                 settings_store.save_cql_draft(self.server.cfg, payload.get("cql_api_key_text", ""))  # type: ignore[attr-defined]
+            if "freepi_api_key_text" in payload:
+                settings_store.save_freepi_draft(self.server.cfg, payload.get("freepi_api_key_text", ""))  # type: ignore[attr-defined]
             if "api_key_text" in payload:
                 settings_store.save_api_key_draft(self.server.cfg, payload.get("api_key_text", ""))  # type: ignore[attr-defined]
             self._json(200, {"settings": _settings_view(self.server.cfg)})  # type: ignore[attr-defined]
@@ -1925,6 +2034,19 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 raw_group = payload.get("api_key_group_id") or _group_id_string(payload, self.server.cfg)  # type: ignore[attr-defined]
                 group_ids = [int(x.strip()) for x in str(raw_group).split(",") if str(x).strip()]
+                kind = str(payload.get("api_key_kind") or "").strip().lower()
+                if kind not in ("hf", "boh", "cql", "freepi"):
+                    if "huggingface" in base_url.lower():
+                        kind = "hf"
+                    elif "cql.ca" in base_url.lower():
+                        kind = "cql"
+                    elif "freepi.ai" in base_url.lower():
+                        kind = "freepi"
+                    else:
+                        kind = "boh"
+                raw_responses_mode = payload.get("api_key_responses_mode")
+                default_mode = "auto" if kind == "freepi" else "force_chat_completions"
+                responses_mode = core.normalize_api_key_responses_mode(raw_responses_mode, default=default_mode)
                 payloads = core.build_api_key_accounts(
                     keys,
                     base_url,
@@ -1934,6 +2056,7 @@ class Handler(BaseHTTPRequestHandler):
                     model_mapping=model_mapping,
                     priority=int(self.server.cfg.get("priority", 1) or 1),  # type: ignore[attr-defined]
                     concurrency=int(payload.get("concurrency") or self.server.cfg.get("concurrency", 10) or 10),  # type: ignore[attr-defined]
+                    responses_mode=responses_mode,
                 )
                 if not group_ids:
                     group_ids = core.resolve_group_ids(_admin_from_values(payload, self.server.cfg), [], payload.get("group_name") or "")  # type: ignore[attr-defined]
@@ -2000,17 +2123,21 @@ class Handler(BaseHTTPRequestHandler):
                 }
                 remaining_text = core.remaining_api_key_text(payload.get("api_key_text") or "", failed_hashes)
                 kind = str(payload.get("api_key_kind") or "").strip().lower()
-                if kind not in ("hf", "boh", "cql"):
+                if kind not in ("hf", "boh", "cql", "freepi"):
                     if "huggingface" in base_url.lower():
                         kind = "hf"
                     elif "cql.ca" in base_url.lower():
                         kind = "cql"
+                    elif "freepi.ai" in base_url.lower():
+                        kind = "freepi"
                     else:
                         kind = "boh"
                 if kind == "hf":
                     settings_store.save_hf_draft(self.server.cfg, remaining_text)  # type: ignore[attr-defined]
                 elif kind == "cql":
                     settings_store.save_cql_draft(self.server.cfg, remaining_text)  # type: ignore[attr-defined]
+                elif kind == "freepi":
+                    settings_store.save_freepi_draft(self.server.cfg, remaining_text)  # type: ignore[attr-defined]
                 else:
                     settings_store.save_boh_draft(self.server.cfg, remaining_text)  # type: ignore[attr-defined]
                 self._json(200, {
@@ -2019,6 +2146,7 @@ class Handler(BaseHTTPRequestHandler):
                     "failed": int(response.get("failed") or 0),
                     "created": int(response.get("created") or 0),
                     "updated": int(response.get("updated") or 0),
+                    "responses_mode": responses_mode,
                     "results": results,
                     "warnings": errors,
                     "remaining_text": remaining_text,

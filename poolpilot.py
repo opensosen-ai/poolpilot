@@ -1130,6 +1130,23 @@ def parse_api_key_lines(text: str) -> tuple[list[str], list[str]]:
     return keys, errors
 
 
+API_KEY_RESPONSES_MODES = ("auto", "force_responses", "force_chat_completions")
+
+
+def normalize_api_key_responses_mode(value: Any, default: str = "force_chat_completions") -> str:
+    """归一化 apikey 账号的 Responses API 路由模式（写入 extra.openai_responses_mode）。
+
+    - auto（自适应）：跟随 sub2api 自动探测结果，上游支持 /v1/responses 就走 Responses，
+      不支持则回退 Chat Completions
+    - force_responses：强制 Responses
+    - force_chat_completions：强制 Chat Completions（默认，兼容旧行为）
+    """
+    mode = str(value or "").strip().lower()
+    if mode in API_KEY_RESPONSES_MODES:
+        return mode
+    return default
+
+
 def build_api_key_accounts(
     keys: list[str],
     base_url: str,
@@ -1139,15 +1156,19 @@ def build_api_key_accounts(
     model_mapping: dict[str, str] | None = None,
     priority: int = 1,
     concurrency: int = 10,
+    responses_mode: str = "force_chat_completions",
 ) -> list[dict[str, Any]]:
     """把 API Key 列表构建成 sub2api 的 apikey 账号 payload。
 
     sub2api 的 apikey 账号凭据是 {base_url, api_key[, model_mapping]}，
     platform 决定上游协议族（openai / anthropic / gemini / grok ...）。
+    responses_mode 写入 extra.openai_responses_mode：默认强制
+    /v1/chat/completions，传 "auto" 时自适应（跟随自动探测结果）。
     """
     host = urlparse(base_url).hostname or "relay"
     prefix = re.sub(r"[^A-Za-z0-9._-]+", "-", str(name_prefix or "").strip()).strip("-") or host
     mapping = dict(model_mapping or {})
+    mode = normalize_api_key_responses_mode(responses_mode)
     payloads: list[dict[str, Any]] = []
     for index, key in enumerate(keys, start=1):
         credentials: dict[str, Any] = {"base_url": base_url, "api_key": key}
@@ -1164,8 +1185,8 @@ def build_api_key_accounts(
                 "last_refresh": now_iso(),
                 # 列表接口不返回 api_key，用指纹做去重标识
                 API_KEY_HASH_EXTRA_KEY: api_key_fingerprint(key),
-                # 强制走 /v1/chat/completions，避免上游不支持 /v1/responses 时失败
-                "openai_responses_mode": "force_chat_completions",
+                # 默认强制走 /v1/chat/completions；"auto" 表示自适应（自动探测 Responses）
+                "openai_responses_mode": mode,
             },
             "concurrency": concurrency,
             "priority": priority,
@@ -1433,7 +1454,7 @@ DEFAULT_MIN_BALANCE = 0.01
 
 
 def provider_of_base_url(base_url: str) -> str:
-    """根据 base_url 判断属于哪个供应商：boh / hf / cql / ''。"""
+    """根据 base_url 判断属于哪个供应商：boh / hf / cql / freepi / ''。"""
     raw = str(base_url or "").strip()
     parsed = urlparse(raw)
     host = (parsed.hostname or "").lower()
@@ -1444,6 +1465,8 @@ def provider_of_base_url(base_url: str) -> str:
         return "hf"
     if host == "api.cql.ca" or host.endswith(".cql.ca") or "cql.ca" in host:
         return "cql"
+    if "freepi.ai" in host:
+        return "freepi"
     return ""
 
 
@@ -1734,6 +1757,9 @@ def query_imported_key_balance(
         entry.update({"ok": False, "status": "no_key", "error": "本地没有该账号的明文 key"})
         return entry
     kind = item.get("base_url_provider") or ""
+    if kind in ("cql", "freepi"):
+        entry.update({"ok": False, "status": "no_balance", "error": "该供应商没有公开的余额查询接口"})
+        return entry
     if kind not in ("hf", "boh"):
         entry.update({"ok": False, "status": "unknown_provider", "error": "无法识别该 base_url 的供应商"})
         return entry
@@ -1882,6 +1908,9 @@ def import_api_key_accounts_cli(args: argparse.Namespace, cfg: dict[str, Any]) -
         model_mapping=model_mapping,
         priority=int(getattr(args, "priority", None) or cfg.get("priority", 1) or 1),
         concurrency=int(getattr(args, "account_concurrency", None) or cfg.get("account_concurrency", 10) or 10),
+        responses_mode=normalize_api_key_responses_mode(
+            getattr(args, "api_key_responses_mode", "") or cfg.get("api_key_responses_mode", "")
+        ),
     )
 
     if not site or not (admin_key or (admin_email and admin_password)):
@@ -2286,6 +2315,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--api-key-base-url", default="", help="API Key 账号共用的 base_url，如 https://relay.example.com/v1")
     parser.add_argument("--api-key-platform", default="openai", help="API Key 账号平台（openai/anthropic/gemini/grok，默认 openai）")
     parser.add_argument("--api-key-prefix", default="", help="API Key 账号名称前缀（默认取 base_url 主机名）")
+    parser.add_argument("--api-key-responses-mode", default="", help="apikey 账号 Responses 模式：auto（自适应）/ force_responses / force_chat_completions（默认）")
     parser.add_argument("--json-out", default="", help="写出 sub2api-data 导入 JSON 的路径")
     parser.add_argument("--report-out", default="", help="写出 JSON 报告的路径")
     parser.add_argument("--no-import", action="store_true", help="只生成 JSON，不直接写入 sub2api")
